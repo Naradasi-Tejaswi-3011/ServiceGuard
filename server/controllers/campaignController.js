@@ -1,0 +1,502 @@
+const mongoose = require('mongoose');
+const { v4: uuidv4 } = require('uuid');
+const Campaign = require('../models/Campaign');
+const CampaignResponse = require('../models/CampaignResponse');
+const Customer = require('../models/Customer');
+const Vehicle = require('../models/Vehicle');
+const Intervention = require('../models/Intervention');
+const AuditLog = require('../models/AuditLog');
+const recoverySimulator = require('../services/recoverySimulator');
+const { OFFER_COSTS } = require('../config/constants');
+
+const findCampaignByIdentifier = async (identifier) => {
+  let campaign = await Campaign.findOne({ campaignId: identifier });
+  if (!campaign && mongoose.Types.ObjectId.isValid(identifier)) {
+    campaign = await Campaign.findById(identifier);
+  }
+  return campaign;
+};
+
+const mapOfferToInterventionType = (offerType = '', channel = 'WhatsApp') => {
+  const lower = offerType.toLowerCase();
+  if (lower.includes('discount')) return 'Service Discount';
+  if (lower.includes('pickup')) return 'Pickup & Delivery';
+  if (lower.includes('express')) return 'Express Service Slot';
+  if (lower.includes('courtesy') || lower.includes('loaner')) return 'Courtesy Vehicle';
+  if (lower.includes('loyalty') || lower.includes('points')) return 'Loyalty Bonus Points';
+  if (channel === 'Phone Call') return 'Advisor Personal Call';
+  if (channel === 'WhatsApp') return 'WhatsApp Reminder';
+  return 'Standard Reminder';
+};
+
+const getCampaigns = async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const skip = (page - 1) * limit;
+
+    const filter = {};
+    if (req.query.dealershipId && req.query.dealershipId !== 'ALL') {
+      filter.dealershipId = { $in: [req.query.dealershipId, 'ALL'] };
+    }
+    if (req.query.status && req.query.status !== 'ALL') {
+      filter.status = req.query.status;
+    }
+    if (req.query.campaignType && req.query.campaignType !== 'ALL') {
+      filter.campaignType = req.query.campaignType;
+    }
+    if (req.query.channel && req.query.channel !== 'ALL') {
+      filter.channel = req.query.channel;
+    }
+    if (req.query.search) {
+      const regex = new RegExp(String(req.query.search).trim(), 'i');
+      filter.$or = [{ campaignId: regex }, { name: regex }];
+    }
+
+    const [campaigns, total] = await Promise.all([
+      Campaign.find(filter).sort({ sendDate: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
+      Campaign.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      data: campaigns,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const createCampaign = async (req, res, next) => {
+  try {
+    const {
+      name,
+      campaignType,
+      channel,
+      offerType,
+      sendDate,
+      costPerContact,
+      dealershipId,
+      targetSegment,
+      targetRiskBand,
+      status,
+    } = req.body;
+
+    if (!name || !campaignType || !channel || !offerType) {
+      return res.status(400).json({
+        success: false,
+        message: 'name, campaignType, channel, and offerType are required.',
+      });
+    }
+
+    const campaign = await Campaign.create({
+      campaignId: `CMP-${uuidv4().slice(0, 6).toUpperCase()}`,
+      name: String(name).trim(),
+      campaignType,
+      channel,
+      offerType,
+      sendDate: sendDate ? new Date(sendDate) : new Date(),
+      costPerContact: Number(costPerContact ?? 120),
+      dealershipId: dealershipId || 'ALL',
+      targetSegment: targetSegment || 'ALL',
+      targetRiskBand: targetRiskBand || 'High',
+      status: status || 'Draft',
+      createdBy: req.user?.email || 'system',
+    });
+
+    await AuditLog.create({
+      logId: `LOG-${uuidv4().slice(0, 8).toUpperCase()}`,
+      actorId: req.user ? String(req.user._id) : 'system',
+      actorRole: req.user ? req.user.role : 'service_manager',
+      action: 'CAMPAIGN_CREATED',
+      entityType: 'Campaign',
+      entityId: campaign.campaignId,
+      afterState: campaign.toObject(),
+      reason: 'New retention campaign created',
+      ipAddress: req.ip || '',
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: campaign,
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const getCampaign = async (req, res, next) => {
+  try {
+    const campaign = await findCampaignByIdentifier(req.params.id);
+    if (!campaign) {
+      return res.status(404).json({
+        success: false,
+        message: 'Campaign not found.',
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      data: campaign,
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const launchCampaign = async (req, res, next) => {
+  try {
+    const campaign = await findCampaignByIdentifier(req.params.id);
+    if (!campaign) {
+      return res.status(404).json({
+        success: false,
+        message: 'Campaign not found.',
+      });
+    }
+
+    const maxTargets = Math.min(500, Math.max(10, parseInt(req.body.limit, 10) || 150));
+
+    const targetQuery = {
+      marketingConsent: true,
+      optOut: false,
+    };
+    if (campaign.dealershipId && campaign.dealershipId !== 'ALL') {
+      targetQuery.dealershipId = campaign.dealershipId;
+    }
+    if (campaign.targetSegment && campaign.targetSegment !== 'ALL') {
+      targetQuery.customerSegment = campaign.targetSegment;
+    }
+    if (campaign.targetRiskBand && campaign.targetRiskBand !== 'ALL') {
+      targetQuery.riskBand = campaign.targetRiskBand;
+    }
+
+    let targets = await Customer.find(targetQuery)
+      .sort({ riskScore: -1 })
+      .limit(maxTargets)
+      .lean();
+
+    // Fallback to any consented customers if narrow segment filter has few matches
+    if (targets.length === 0) {
+      targets = await Customer.find({ marketingConsent: true, optOut: false })
+        .sort({ riskScore: -1 })
+        .limit(50)
+        .lean();
+    }
+
+    const customerIds = targets.map((t) => t.customerId);
+    const vehicles = await Vehicle.find({ customerId: { $in: customerIds } }).lean();
+    const vehicleByCustomer = new Map();
+    vehicles.forEach((v) => {
+      if (!vehicleByCustomer.has(v.customerId)) vehicleByCustomer.set(v.customerId, v);
+    });
+
+    const interventionType = mapOfferToInterventionType(
+      campaign.offerType,
+      campaign.channel
+    );
+    const offerCost = OFFER_COSTS[interventionType] ?? campaign.costPerContact ?? 100;
+    const now = new Date();
+
+    const responseDocs = [];
+    const interventionDocs = [];
+    const customerUpdates = [];
+
+    let delivered = 0;
+    let opened = 0;
+    let clicked = 0;
+    let booked = 0;
+    let completed = 0;
+    let revenueRecovered = 0;
+
+    targets.forEach((customer, idx) => {
+      const vehicle = vehicleByCustomer.get(customer.customerId) || null;
+      const isControl = idx % 10 === 0;
+      const baselineProb = Math.max(0.06, Math.min(0.42, (1 - (customer.riskScore || 0.5)) * 0.45));
+      const incrementalProb = 0.22;
+
+      const simIntervention = {
+        interventionId: `INT-${uuidv4().slice(0, 8).toUpperCase()}`,
+        customerId: customer.customerId,
+        vehicleId: vehicle?.vehicleId || 'VEH-UNKNOWN',
+        dealershipId: customer.dealershipId,
+        campaignId: campaign.campaignId,
+        interventionType,
+        channel: campaign.channel,
+        offerCost,
+        baselineRecoveryProbability: Number(baselineProb.toFixed(4)),
+        incrementalRecoveryProbability: incrementalProb,
+        expectedRecoverableRevenue: Math.max(customer.revenueAtRisk || 14000, 9000),
+        expectedValueAfterCost: Math.round(
+          incrementalProb * Math.max(customer.revenueAtRisk || 14000, 9000) - offerCost
+        ),
+        recommendedRank: 1,
+        decisionStatus: 'Sent',
+        recommendedReason: `Launched via campaign ${campaign.name}`,
+        sentDate: now,
+        controlAssignment: isControl ? 'Holdout Control' : 'Treatment',
+        createdBy: req.user?.email || 'campaign-launcher',
+      };
+
+      const sim = recoverySimulator.computeSimulatedOutcome(
+        customer,
+        vehicle,
+        simIntervention,
+        { variationSeed: campaign.campaignId }
+      );
+
+      simIntervention.outcomeStatus = sim.outcomeStatus;
+      simIntervention.appointmentBooked = sim.booked;
+      simIntervention.serviceCompleted = sim.completed;
+      simIntervention.revenueRecovered = sim.revenueRecovered;
+      interventionDocs.push(simIntervention);
+
+      const wasOpened = sim.delivered && (sim.responded || idx % 3 !== 0);
+      const wasClicked = sim.booked || (wasOpened && idx % 2 === 0);
+
+      if (sim.delivered) delivered += 1;
+      if (wasOpened) opened += 1;
+      if (wasClicked) clicked += 1;
+      if (sim.booked) booked += 1;
+      if (sim.completed) completed += 1;
+      revenueRecovered += sim.revenueRecovered;
+
+      responseDocs.push({
+        responseId: `RSP-${uuidv4().slice(0, 8).toUpperCase()}`,
+        campaignId: campaign.campaignId,
+        customerId: customer.customerId,
+        sentDate: now,
+        delivered: sim.delivered,
+        opened: wasOpened,
+        clicked: wasClicked,
+        replied: sim.responded,
+        appointmentBooked: sim.booked,
+        serviceCompleted: sim.completed,
+        revenueAttributed: sim.revenueRecovered,
+        responseWindowDays: sim.booked ? (idx % 7) + 1 : 0,
+      });
+
+      if (sim.completed) {
+        customerUpdates.push({
+          updateOne: {
+            filter: { customerId: customer.customerId },
+            update: {
+              $set: { customerStatus: 'Recovered' },
+              $inc: { lifetimeValue: sim.revenueRecovered },
+            },
+          },
+        });
+      }
+    });
+
+    if (responseDocs.length > 0) {
+      await CampaignResponse.insertMany(responseDocs, { ordered: false });
+    }
+    if (interventionDocs.length > 0) {
+      await Intervention.insertMany(interventionDocs, { ordered: false });
+    }
+    if (customerUpdates.length > 0) {
+      await Customer.bulkWrite(customerUpdates);
+    }
+
+    const totalTargeted = targets.length;
+    const totalCost = totalTargeted * (campaign.costPerContact || 100);
+
+    const beforeState = {
+      status: campaign.status,
+      totalSent: campaign.totalSent,
+      revenueRecovered: campaign.revenueRecovered,
+    };
+
+    campaign.status = 'Active';
+    campaign.sendDate = now;
+    campaign.totalTargeted += totalTargeted;
+    campaign.totalSent += totalTargeted;
+    campaign.delivered += delivered;
+    campaign.opened += opened;
+    campaign.clicked += clicked;
+    campaign.booked += booked;
+    campaign.completed += completed;
+    campaign.revenueRecovered += revenueRecovered;
+    campaign.totalCost += totalCost;
+    await campaign.save();
+
+    await AuditLog.create({
+      logId: `LOG-${uuidv4().slice(0, 8).toUpperCase()}`,
+      actorId: req.user ? String(req.user._id) : 'system',
+      actorRole: req.user ? req.user.role : 'service_manager',
+      action: 'CAMPAIGN_LAUNCHED',
+      entityType: 'Campaign',
+      entityId: campaign.campaignId,
+      beforeState,
+      afterState: {
+        status: campaign.status,
+        targetedThisRun: totalTargeted,
+        bookedThisRun: booked,
+        completedThisRun: completed,
+        revenueRecoveredThisRun: revenueRecovered,
+      },
+      reason: 'Campaign launched and simulated across target cohort',
+      ipAddress: req.ip || '',
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Campaign launched to ${totalTargeted} targeted customers.`,
+      data: {
+        campaign,
+        runSummary: {
+          targeted: totalTargeted,
+          delivered,
+          opened,
+          clicked,
+          booked,
+          completed,
+          revenueRecovered,
+          totalCost,
+        },
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const getCampaignPerformance = async (req, res, next) => {
+  try {
+    const campaign = await findCampaignByIdentifier(req.params.id);
+    if (!campaign) {
+      return res.status(404).json({
+        success: false,
+        message: 'Campaign not found.',
+      });
+    }
+
+    const responses = await CampaignResponse.find({
+      campaignId: campaign.campaignId,
+    }).lean();
+
+    const customerIds = responses.map((r) => r.customerId);
+    const customers = await Customer.find({
+      customerId: { $in: customerIds },
+    })
+      .select('customerId customerSegment riskBand')
+      .lean();
+    const custMap = new Map(customers.map((c) => [c.customerId, c]));
+
+    const segmentPerf = {};
+    responses.forEach((r) => {
+      const seg = custMap.get(r.customerId)?.customerSegment || 'Unknown';
+      if (!segmentPerf[seg]) {
+        segmentPerf[seg] = { segment: seg, sent: 0, booked: 0, completed: 0, revenue: 0 };
+      }
+      segmentPerf[seg].sent += 1;
+      if (r.appointmentBooked) segmentPerf[seg].booked += 1;
+      if (r.serviceCompleted) segmentPerf[seg].completed += 1;
+      segmentPerf[seg].revenue += r.revenueAttributed || 0;
+    });
+
+    const sent = campaign.totalSent || responses.length || 1;
+    const roi =
+      campaign.totalCost > 0
+        ? Number(
+            (((campaign.revenueRecovered - campaign.totalCost) / campaign.totalCost) * 100).toFixed(
+              1
+            )
+          )
+        : 0;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        campaign,
+        rates: {
+          deliveryRate: Number(((campaign.delivered / sent) * 100).toFixed(1)),
+          openRate: Number(
+            ((campaign.opened / Math.max(1, campaign.delivered)) * 100).toFixed(1)
+          ),
+          clickRate: Number(
+            ((campaign.clicked / Math.max(1, campaign.opened)) * 100).toFixed(1)
+          ),
+          bookingRate: Number(((campaign.booked / sent) * 100).toFixed(1)),
+          completionRate: Number(((campaign.completed / sent) * 100).toFixed(1)),
+          roiPercentage: roi,
+          costPerCompletedService:
+            campaign.completed > 0
+              ? Math.round(campaign.totalCost / campaign.completed)
+              : 0,
+        },
+        segmentBreakdown: Object.values(segmentPerf),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const getCampaignResponses = async (req, res, next) => {
+  try {
+    const campaign = await findCampaignByIdentifier(req.params.id);
+    if (!campaign) {
+      return res.status(404).json({
+        success: false,
+        message: 'Campaign not found.',
+      });
+    }
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
+    const skip = (page - 1) * limit;
+
+    const filter = { campaignId: campaign.campaignId };
+    if (req.query.bookedOnly === 'true') {
+      filter.appointmentBooked = true;
+    }
+
+    const [responses, total] = await Promise.all([
+      CampaignResponse.find(filter)
+        .sort({ revenueAttributed: -1, sentDate: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      CampaignResponse.countDocuments(filter),
+    ]);
+
+    const customerIds = responses.map((r) => r.customerId);
+    const customers = await Customer.find({ customerId: { $in: customerIds } })
+      .select('customerId firstName lastName customerSegment riskBand preferredChannel')
+      .lean();
+    const custMap = new Map(customers.map((c) => [c.customerId, c]));
+
+    const data = responses.map((r) => ({
+      ...r,
+      customer: custMap.get(r.customerId) || null,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      data,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+module.exports = {
+  getCampaigns,
+  createCampaign,
+  getCampaign,
+  launchCampaign,
+  getCampaignPerformance,
+  getCampaignResponses,
+};

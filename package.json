@@ -1,0 +1,15 @@
+{
+  "name": "serviceguard",
+  "version": "1.0.0",
+  "description": "AI Revenue-at-Risk Retention & Recovery Decision Platform for Automotive Dealerships",
+  "scripts": {
+    "install:all": "npm install && cd server && npm install && cd ../client && npm install",
+    "dev": "concurrently \"cd server && npm run dev\" \"cd client && npm run dev\"",
+    "seed": "cd server && npm run seed",
+    "build": "cd client && npm run build",
+    "start": "cd server && npm start"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

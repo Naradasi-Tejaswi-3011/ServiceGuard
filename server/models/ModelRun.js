@@ -1,0 +1,98 @@
+const mongoose = require('mongoose');
+
+const featureImportanceSchema = new mongoose.Schema(
+  {
+    feature: { type: String, required: true },
+    weight: { type: Number, required: true },
+    importance: { type: Number, required: true },
+  },
+  { _id: false }
+);
+
+const modelRunSchema = new mongoose.Schema({
+  runId: {
+    type: String,
+    required: true,
+    unique: true,
+    trim: true,
+    index: true,
+  },
+  runDate: {
+    type: Date,
+    default: Date.now,
+    index: true,
+  },
+  modelVersion: {
+    type: String,
+    default: 'sg-logreg-v1.2',
+  },
+  trainingRecords: {
+    type: Number,
+    required: true,
+    min: 0,
+  },
+  testRecords: {
+    type: Number,
+    required: true,
+    min: 0,
+  },
+  rocAuc: {
+    type: Number,
+    required: true,
+    min: 0,
+    max: 1,
+  },
+  precision: {
+    type: Number,
+    required: true,
+    min: 0,
+    max: 1,
+  },
+  recall: {
+    type: Number,
+    required: true,
+    min: 0,
+    max: 1,
+  },
+  f1Score: {
+    type: Number,
+    required: true,
+    min: 0,
+    max: 1,
+  },
+  accuracy: {
+    type: Number,
+    required: true,
+    min: 0,
+    max: 1,
+  },
+  confusionMatrix: {
+    truePositive: { type: Number, default: 0 },
+    falsePositive: { type: Number, default: 0 },
+    trueNegative: { type: Number, default: 0 },
+    falseNegative: { type: Number, default: 0 },
+  },
+  featureImportance: {
+    type: [featureImportanceSchema],
+    default: [],
+  },
+  riskDistribution: {
+    low: { type: Number, default: 0 },
+    medium: { type: Number, default: 0 },
+    high: { type: Number, default: 0 },
+  },
+  dataQualityIssues: {
+    type: [mongoose.Schema.Types.Mixed],
+    default: [],
+  },
+  createdBy: {
+    type: String,
+    default: 'system',
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
+module.exports = mongoose.model('ModelRun', modelRunSchema);

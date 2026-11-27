@@ -211,7 +211,7 @@ export default function CampaignStudioPage() {
         await campaignService.launchCampaign(createdId);
       }
 
-      showSuccess(`Campaign "${form.name}" created and launched (simulated dispatch).`);
+      showSuccess(`Campaign "${form.name}" simulation completed. No messages were sent.`);
       setLaunchConfirmOpen(false);
       await loadCampaigns();
     } catch (err) {
@@ -537,7 +537,7 @@ export default function CampaignStudioPage() {
 
           <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
             <p className="text-[11px] text-slate-500">
-              Prototype simulation: Campaign sends are simulated & logged for ROI evaluation.
+              Demo only: running this campaign creates simulated sends and outcomes. No messages are delivered.
             </p>
             <button
               type="button"
@@ -545,7 +545,7 @@ export default function CampaignStudioPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 shadow-sm shrink-0 transition-colors"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Launch Campaign</span>
+              <span>Run Campaign Simulation</span>
             </button>
           </div>
         </div>
@@ -782,16 +782,16 @@ export default function CampaignStudioPage() {
 
       <ConfirmDialog
         isOpen={launchConfirmOpen}
-        title="Launch Retention Campaign"
-        message={`Confirm launching "${form.name}" targeting ${formatNumber(
+        title="Run Retention Campaign Simulation"
+        message={`Confirm simulating "${form.name}" for ${formatNumber(
           projections.reach
-        )} customers via ${form.channel.toUpperCase()}?`}
+        )} customers via ${form.channel.toUpperCase()}? No messages will be sent.`}
         details={[
           `Offer: ${form.offerType}`,
           `Estimated Total Cost: ${formatCurrency(projections.estimatedCost)}`,
           `Projected Recovery: ${formatCompactCurrency(projections.expectedRevenueRecovery)}`,
         ]}
-        confirmLabel="Confirm & Launch"
+        confirmLabel="Run Simulation"
         loading={launching}
         onConfirm={handleLaunch}
         onCancel={() => setLaunchConfirmOpen(false)}

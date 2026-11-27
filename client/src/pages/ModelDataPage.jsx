@@ -129,10 +129,10 @@ export default function ModelDataPage() {
 
   const assumptions =
     modelAnalytics?.assumptions || [
-      'A vehicle is labeled as defected if no closed franchise Repair Order occurs within 12 months past scheduled periodic interval.',
-      'Annual service spend forecast uses historical vehicle segment average adjusted by odometer trajectory and warranty expiry.',
-      'Revenue at Risk is calculated as Forecast Annual Spend × Defection Probability (probability-weighted exposure, not confirmed loss).',
-      'Outreach uplift is constrained by customer communication consent and a 30-day contact frequency cap.',
+      'Defection risk uses fixed, authored feature weights and thresholds; this prototype does not train or retrain a model on dealership data.',
+      'Displayed performance metrics compare scores with proxy labels derived from synthetic customer status, service history, and appointments—not independently observed ground truth.',
+      'Revenue at Risk is forecast annual service revenue × defection probability: a probability-weighted estimate, not confirmed loss.',
+      'Offer uplift and costs are assumptions. Outreach and recovery outcomes are simulated; no external messaging or dealer systems are connected.',
     ];
 
   const safeguards = [
@@ -142,11 +142,11 @@ export default function ModelDataPage() {
     },
     {
       title: 'Strict Consent & DND Enforcement',
-      detail: 'Opt-out and suppressed customers are excluded automatically before scoring outreach.',
+      detail: 'Opt-out or no-consent customers are suppressed from recommendations and cannot be sent simulated outreach.',
     },
     {
       title: 'No Protected Demographics',
-      detail: 'Features rely exclusively on vehicle telemetry, service intervals, warranty status, and RO history.',
+      detail: 'The prototype does not intentionally use protected demographic attributes such as race, religion, or gender.',
     },
     {
       title: 'Full Governance Audit Log',
@@ -161,8 +161,8 @@ export default function ModelDataPage() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">Model & Data Transparency</h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
-            Inspect DMS dataset coverage, out-of-time validation accuracy, feature weights, and
-            ethical AI governance controls.
+            Inspect synthetic dataset coverage, fixed-weight risk scoring, proxy-label demonstration
+            metrics, and responsible-use safeguards.
           </p>
         </div>
 
@@ -264,7 +264,7 @@ export default function ModelDataPage() {
             <div className="flex items-center gap-2">
               <Cpu className="w-4 h-4 text-[#3b82f6]" />
               <h2 className="text-sm font-semibold text-slate-900">
-                Model Validation Performance
+                Demonstration Metrics (Proxy Labels)
               </h2>
             </div>
             <span className="text-[11px] text-slate-500">
@@ -307,16 +307,16 @@ export default function ModelDataPage() {
 
         {/* Confusion Matrix */}
         <div className="lg:col-span-6 bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-          <h2 className="text-sm font-semibold text-slate-900 mb-1">Confusion Matrix (2×2)</h2>
+          <h2 className="text-sm font-semibold text-slate-900 mb-1">Confusion Matrix vs. Proxy Labels</h2>
           <p className="text-xs text-slate-500 mb-3">
-            Predicted vs. actual service defection classification on validation split
+            Risk scores compared with heuristic labels derived from synthetic records—not verified customer outcomes.
           </p>
 
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-xs text-center">
               <thead>
                 <tr>
-                  <th className="p-2 text-left text-slate-400 font-medium">Actual \ Predicted</th>
+                  <th className="p-2 text-left text-slate-400 font-medium">Proxy Label \ Predicted</th>
                   <th className="p-2 bg-gray-50 border border-gray-200 font-semibold text-slate-700">
                     Predicted Defected
                   </th>
@@ -328,7 +328,7 @@ export default function ModelDataPage() {
               <tbody>
                 <tr>
                   <td className="p-2.5 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">
-                    Actual Defected
+                    Proxy Defected
                   </td>
                   <td className="p-3 border border-gray-200 bg-green-50/70">
                     <span className="block text-base font-bold text-green-700 tabular-nums">
@@ -345,7 +345,7 @@ export default function ModelDataPage() {
                 </tr>
                 <tr>
                   <td className="p-2.5 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">
-                    Actual Retained
+                    Proxy Retained
                   </td>
                   <td className="p-3 border border-gray-200 bg-amber-50/50">
                     <span className="block text-base font-bold text-amber-700 tabular-nums">
@@ -374,7 +374,7 @@ export default function ModelDataPage() {
             Top 10 Defection Feature Importance
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            Global driver weights contributing to service defection predictions
+            Authored rule weights show scoring influence; they are not learned feature importance.
           </p>
 
           {features.length === 0 ? (

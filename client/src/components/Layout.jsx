@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Menu } from 'lucide-react';
+import { AlertCircle, Menu } from 'lucide-react';
 import Sidebar from './Sidebar';
 import ResponsibleAIBadge from './ResponsibleAIBadge';
 
@@ -31,6 +31,17 @@ export default function Layout({ children }) {
 
           <ResponsibleAIBadge />
         </header>
+
+        <div
+          role="status"
+          className="sticky top-14 z-10 flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs leading-5 text-amber-900 sm:px-6"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <p>
+            <strong>Demo environment:</strong> synthetic sample data and fixed-weight scoring.
+            Outreach, campaign outcomes, and recovery figures are simulated; no real messages are sent.
+          </p>
+        </div>
 
         {/* Main workspace content */}
         <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1600px] w-full mx-auto">

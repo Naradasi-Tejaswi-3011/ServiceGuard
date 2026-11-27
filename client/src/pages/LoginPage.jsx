@@ -16,12 +16,8 @@ import { useToast } from '../context/ToastContext';
 import { DEMO_USERS } from '../utils/constants';
 import ResponsibleAIBadge from '../components/ResponsibleAIBadge';
 
-function getRoleRedirect(role, fallbackFrom) {
+function getRoleRedirect(_role, fallbackFrom) {
   if (fallbackFrom && fallbackFrom !== '/login') return fallbackFrom;
-  const normalized = String(role || '').toLowerCase();
-  if (normalized.includes('advisor')) return '/retention';
-  if (normalized.includes('analyst')) return '/model';
-  if (normalized.includes('director')) return '/retention';
   return '/';
 }
 

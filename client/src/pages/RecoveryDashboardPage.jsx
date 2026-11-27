@@ -164,7 +164,7 @@ export default function RecoveryDashboardPage() {
       {/* Header */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Recovery & Attribution Dashboard</h1>
+          <h1 className="text-xl font-bold text-slate-900">Simulated Recovery & Attribution</h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
             Track outreach funnel conversion, RO revenue recovered across stores, and treatment vs.
             holdout lift.
@@ -197,6 +197,15 @@ export default function RecoveryDashboardPage() {
           </button>
         </div>
       )}
+
+      <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+        <p>
+          <strong>Illustrative results:</strong> funnel counts, completions, recovered revenue, ROI,
+          and treatment-versus-control figures come from synthetic data and simulations. They are
+          not measured dealer outcomes or proof of causal lift.
+        </p>
+      </div>
 
       {/* 1. KPI Tiles */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

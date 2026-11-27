@@ -82,7 +82,7 @@ export default function OutreachEditor({
             Outreach Message Preview{customerName ? ` — ${customerName}` : ''}
           </h4>
           <p className="text-xs text-slate-500">
-            Review and personalize AI-drafted messaging before advisor approval.
+            Review and personalize this draft message before advisor approval.
           </p>
         </div>
 
@@ -157,7 +157,7 @@ export default function OutreachEditor({
         <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
           <ShieldAlert className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-600" />
           <span>
-            Prototype simulation notice: Outreach dispatch is logged to the audit trail and simulated locally. Human advisor approval and customer consent verification are mandatory prior to any live send.
+            Demo only: this action records a simulated send and recovery outcome. It does not contact the customer.
           </span>
         </div>
       </div>
@@ -191,7 +191,7 @@ export default function OutreachEditor({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 disabled:opacity-50 shadow-sm transition-colors"
           >
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            <span>Approve & Send</span>
+            <span>Approve & Simulate Send</span>
           </button>
         </div>
       </div>

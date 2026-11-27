@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users,
@@ -7,19 +7,16 @@ import {
   IndianRupee,
   Sparkles,
   TrendingUp,
-  Cpu,
   Clock,
-  Play,
   ArrowRight,
   Megaphone,
   AlertCircle,
   RefreshCw,
   BookOpen,
+  Presentation,
 } from 'lucide-react';
 import analyticsService from '../services/analyticsService';
-import modelService from '../services/modelService';
 import useApi from '../hooks/useApi';
-import { useToast } from '../context/ToastContext';
 import KpiCard from '../components/KpiCard';
 import WorkflowDiagram from '../components/WorkflowDiagram';
 import ResponsibleAIBadge from '../components/ResponsibleAIBadge';
@@ -35,8 +32,6 @@ import {
 
 export default function OverviewPage() {
   const navigate = useNavigate();
-  const { showSuccess, showError } = useToast();
-  const [runningModel, setRunningModel] = useState(false);
 
   const {
     data: overview,
@@ -44,19 +39,6 @@ export default function OverviewPage() {
     error,
     refetch,
   } = useApi(() => analyticsService.getOverview(), []);
-
-  const handleRunModel = async () => {
-    setRunningModel(true);
-    try {
-      await modelService.runModel();
-      showSuccess('Risk scoring model executed successfully. KPIs updated.');
-      await refetch();
-    } catch (err) {
-      showError(err?.response?.data?.message || err?.message || 'Failed to run risk scoring model');
-    } finally {
-      setRunningModel(false);
-    }
-  };
 
   const kpis = overview?.kpis || overview || {};
   const totalCustomers = kpis.totalCustomers ?? kpis.customerCount ?? 0;
@@ -83,8 +65,8 @@ export default function OverviewPage() {
             <ResponsibleAIBadge />
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            AI-assisted service defection prediction, probability-weighted revenue exposure, and
-            uplift-driven recovery for dealership fixed operations.
+            Fixed-weight defection scoring, estimated revenue exposure, and ranked recovery actions
+            on synthetic dealership data.
           </p>
         </div>
 
@@ -92,37 +74,94 @@ export default function OverviewPage() {
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={handleRunModel}
-            disabled={runningModel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 disabled:opacity-60 shadow-sm transition-colors"
-          >
-            {runningModel ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Play className="w-3.5 h-3.5" />
-            )}
-            <span>{runningModel ? 'Scoring...' : 'Run Risk Model'}</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => navigate('/retention?riskBand=High')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-gray-300 hover:bg-gray-50 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 shadow-sm transition-colors"
           >
-            <span>View At-Risk Customers</span>
+            <span>Start with At-Risk Customers</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
 
           <button
             type="button"
             onClick={() => navigate('/campaigns')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#0f172a] hover:bg-slate-800 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-gray-300 hover:bg-gray-50 transition-colors"
           >
             <Megaphone className="w-3.5 h-3.5" />
-            <span>New Campaign</span>
+            <span>Explore Campaign Studio</span>
           </button>
         </div>
       </div>
+
+      <section className="rounded-xl border border-blue-200 bg-blue-50/70 p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Start here: explore the retention workflow</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-600">
+              Follow a sample customer from risk review to a recommended action, then inspect the
+              campaign and recovery reporting.
+            </p>
+          </div>
+          <span className="w-fit rounded-full border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-800">
+            About 3 minutes
+          </span>
+        </div>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          {[
+            {
+              step: '1',
+              title: 'Find a customer to review',
+              detail: 'Filter the queue to high-risk customers and open a profile.',
+              action: 'Open customer queue',
+              path: '/retention?riskBand=High',
+            },
+            {
+              step: '2',
+              title: 'Understand the decision',
+              detail: 'Review risk drivers, revenue exposure, and the draft offer in Customer 360.',
+              action: 'What to inspect',
+              path: '/retention?riskBand=High',
+            },
+            {
+              step: '3',
+              title: 'Explore measurement',
+              detail: 'See how a campaign is configured and where simulated outcomes are reported.',
+              action: 'Open campaigns',
+              path: '/campaigns',
+            },
+          ].map((item) => (
+            <button
+              key={item.step}
+              type="button"
+              onClick={() => navigate(item.path)}
+              className="rounded-xl border border-blue-100 bg-white p-4 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/50"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+                {item.step}
+              </span>
+              <span className="mt-3 block text-sm font-semibold text-slate-900">{item.title}</span>
+              <span className="mt-1 block min-h-10 text-xs leading-5 text-slate-600">{item.detail}</span>
+              <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-blue-700">
+                {item.action}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-3">
+          <p className="text-[11px] leading-5 text-slate-600">
+            Optional: the pitch calculator at <span className="font-semibold">/demo</span> uses a
+            separate fixed example; its figures will not match customer records below.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/demo')}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50"
+          >
+            <Presentation className="h-3.5 w-3.5" />
+            Open optional pitch calculator
+          </button>
+        </div>
+      </section>
 
       {/* 2. Closed-loop workflow diagram */}
       <WorkflowDiagram />
@@ -214,16 +253,16 @@ export default function OverviewPage() {
               trendValue="Recovered"
             />
             <KpiCard
-              title="Model ROC-AUC"
+              title="Proxy-label ROC-AUC"
               value={Number(formattedRocAuc) > 0 ? formattedRocAuc : '—'}
-              subtitle="Out-of-time validation discrimination"
+              subtitle="Demonstration metric · not pilot validation"
               icon={Cpu}
               color="blue"
             />
             <KpiCard
               title="Data Freshness"
               value={dataFreshness ? formatDate(dataFreshness) : 'Not Seeded'}
-              subtitle={dataFreshness ? 'Latest DMS sync / model run' : 'Seed data in Settings'}
+              subtitle={dataFreshness ? 'Latest synthetic-data model run' : 'Seed data in Settings'}
               icon={Clock}
               color="green"
             />

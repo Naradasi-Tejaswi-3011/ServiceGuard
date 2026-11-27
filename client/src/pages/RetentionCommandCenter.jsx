@@ -821,7 +821,7 @@ export default function RetentionCommandCenter() {
                               onClick={() => openOutreachModal(row)}
                               disabled={status === 'Suppressed'}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 disabled:opacity-40"
-                              title="Approve & Send Outreach"
+                              title="Approve and simulate outreach"
                             >
                               <Send className="w-3 h-3" />
                               <span>Send</span>
@@ -896,7 +896,7 @@ export default function RetentionCommandCenter() {
             <div className="px-5 py-3.5 bg-[#0f172a] text-white flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold">
-                  Approve & Send Retention Outreach
+                  Approve & Simulate Retention Outreach
                 </h3>
                 <p className="text-xs text-slate-300">
                   {modalCustomer.name} • {getVehicleLabel(modalCustomer)} •{' '}

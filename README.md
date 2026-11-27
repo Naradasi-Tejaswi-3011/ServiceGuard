@@ -295,44 +295,27 @@ node seed/index.js --size=large
 
 ---
 
-## Demo Script (5-Minute Walkthrough)
+## Optional Pitch Calculator (3 Minutes)
 
 ### 1. Login (30 sec)
-- Open http://localhost:5173
-- Click "Service Manager" demo credential card → auto-fills form
-- Click Login
+- Open http://localhost:5173 and select the Service Manager demo account.
+- Open **Overview** first and follow the **Start here** cards to explore the live prototype workflow. The `/demo` pitch calculator is optional; its fixed example values do not come from the customer records.
 
-### 2. Overview Dashboard (60 sec)
-- Show KPI tiles: total revenue at risk, high-risk count, recommended interventions
-- Point to the workflow diagram: Data → Risk → Revenue-at-Risk → Best Action → Outreach → Recovery
-- Read USP: "Most tools predict who might leave. ServiceGuard decides who to save."
-- Note industry statistics with source labels (Cox Automotive / NADA)
+### 2. Explain the decision (60 sec)
+- Introduce the illustrative Priya scenario: 78% risk and ₹18,400 forecast annual service revenue.
+- Explain revenue at risk as probability-weighted exposure: 78% × ₹18,400 = ₹14,352, not confirmed lost revenue.
+- Select actions and compare expected value after cost. The default Pickup & Delivery example is (22% assumed incremental recovery probability × ₹18,400) − ₹600 = ₹3,448.
+- State clearly that the scenario inputs and uplift assumptions are illustrative, not pilot results.
 
-### 3. Retention Command Center (60 sec)
-- Filter by Risk Band: High
-- Show Defection Radar: red quadrant (immediate revenue risk)
-- Click on **Priya Sharma** row
+### 3. Show how impact would be measured (45 sec)
+- Run the default what-if: 150 customers per group, 10% control completion vs. 20% treatment completion, and ₹8,000 per completed service.
+- The calculator shows 15 hypothetical incremental completions and ₹1.2 lakh gross incremental service revenue before offer and operating costs.
+- Emphasize that the calculator performs arithmetic on assumptions; it does not predict or prove causal impact.
 
-### 4. Customer 360 — Priya Sharma (90 sec)
-- Risk score: 78% → High band
-- Revenue at risk: ₹14,352 (= 78% × ₹18,400 forecast)
-- Top risk drivers: "2,300 km overdue • 2 reminders ignored • No booking"
-- Recommended action: Pickup & Delivery
-- Expected value after cost: ₹3,448
-- Switch to WhatsApp tab in Outreach Editor
-- Edit message if desired
-- Click **Approve & Send**
-- Simulated outcome appears: Appointment booked, Revenue ₹18,400 recovered
-
-### 5. Campaign Studio (45 sec)
-- Show campaign builder for Scenario 3: Anita Rao no-show recovery
-- Preview: reach 45 customers, expected ₹4.2L revenue recovery
-- Launch campaign → see real-time results
-
-### 6. Recovery Dashboard (30 sec)
-- Show recovery metrics: response rate, booking rate, revenue recovered
-- Highlight control vs. treatment disclaimer
-- Show store-wise performance: Hyderabad vs. Warangal vs. Vijayawada
+### 4. Open the full prototype (45 sec)
+- Use **Open retention workspace** to show the synthetic-customer queue and other working screens.
+- If demonstrating Approve & Send or a campaign launch, explain that outcomes are simulated and no real customer is contacted.
+- Close with the pilot plan: anonymized dealer data, a treatment/control evaluation, and validated outcomes before production deployment.
 
 ---
 

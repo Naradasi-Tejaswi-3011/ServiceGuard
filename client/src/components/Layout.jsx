@@ -1,18 +1,32 @@
 import React, { useState } from 'react';
 import { AlertCircle, Menu } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import ResponsibleAIBadge from './ResponsibleAIBadge';
 
+const PAGE_TITLES = [
+  ['/retention', 'Retention Command Center'],
+  ['/campaigns', 'Campaign Studio'],
+  ['/recovery', 'Recovery Dashboard'],
+  ['/model', 'Model & Data'],
+  ['/settings', 'Settings & Governance'],
+  ['/demo', 'Pitch Calculator'],
+];
+
 export default function Layout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { pathname } = useLocation();
+  const pageTitle = pathname.startsWith('/customers/')
+    ? 'Customer 360'
+    : PAGE_TITLES.find(([path]) => pathname === path)?.[1] || 'Executive Overview';
 
   return (
-    <div className="min-h-screen flex bg-gray-50 text-slate-900">
+    <div className="sg-shell min-h-screen flex bg-gray-50 text-slate-900">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top utility bar */}
-        <header className="h-14 bg-white border-b border-gray-200 px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 shrink-0">
+        <header className="sg-topbar h-14 bg-white border-b border-gray-200 px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 shrink-0">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -22,29 +36,36 @@ export default function Layout({ children }) {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500">
-              <span className="font-semibold text-slate-700">ServiceGuard Decision Platform</span>
-              <span>•</span>
-              <span>Dealership Fixed-Ops Revenue Protection</span>
+            <div className="sg-topbar__context">
+              <span className="sg-topbar__eyebrow">Operations workspace</span>
+              <span className="sg-topbar__divider" aria-hidden="true" />
+              <span className="sg-topbar__title">{pageTitle}</span>
             </div>
           </div>
 
-          <ResponsibleAIBadge />
+          <div className="flex items-center gap-3">
+            <span className="sg-topbar__state">
+              <span className="sg-topbar__state-dot" aria-hidden="true" />
+              Prototype data
+            </span>
+            <ResponsibleAIBadge className="hidden sm:inline-flex" />
+          </div>
         </header>
 
         <div
           role="status"
-          className="sticky top-14 z-10 flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs leading-5 text-amber-900 sm:px-6"
+          className="sg-demo-banner sticky top-14 z-10 border-b px-4 py-2 sm:px-6"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
+          <strong>Prototype mode</strong>
           <p>
-            <strong>Demo environment:</strong> synthetic sample data and fixed-weight scoring.
+            Synthetic sample data and fixed-weight scoring.
             Outreach, campaign outcomes, and recovery figures are simulated; no real messages are sent.
           </p>
         </div>
 
         {/* Main workspace content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1600px] w-full mx-auto">
+        <main className="sg-main flex-1 p-4 sm:p-6 lg:p-7 max-w-[1600px] w-full mx-auto">
           {children}
         </main>
       </div>

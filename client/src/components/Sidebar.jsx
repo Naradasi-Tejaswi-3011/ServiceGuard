@@ -45,14 +45,14 @@ export default function Sidebar({ isOpen = false, onClose }) {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0f172a] text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
+        className={`sg-sidebar fixed inset-y-0 left-0 z-40 w-64 bg-[#0f172a] text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {/* Brand header */}
-        <div className="h-16 px-5 flex items-center justify-between border-b border-slate-800 shrink-0">
+        <div className="sg-sidebar__brand h-16 px-5 flex items-center justify-between border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-[#3b82f6] flex items-center justify-center shadow-sm">
+            <div className="sg-sidebar__mark w-9 h-9 rounded-lg bg-[#3b82f6] flex items-center justify-center shadow-sm">
               <ShieldCheck className="w-5 h-5 text-white" />
             </div>
             <div>
@@ -79,7 +79,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
         </div>
 
         {/* Navigation links */}
-        <nav className="flex-1 py-5 space-y-1 overflow-y-auto sidebar-scroll" aria-label="Main navigation">
+        <nav className="sg-sidebar__nav flex-1 py-5 space-y-1 overflow-y-auto sidebar-scroll" aria-label="Main navigation">
           <div className="px-5 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             Decision Workspace
           </div>
@@ -111,7 +111,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
         </nav>
 
         {/* Bottom user profile & logout */}
-        <div className="p-4 border-t border-slate-800 bg-slate-900/60 shrink-0">
+        <div className="sg-sidebar__profile p-4 border-t border-slate-800 bg-slate-900/60 shrink-0">
           <div className="flex items-center gap-3 mb-3">
             <div className="w-9 h-9 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-semibold text-blue-400 shrink-0">
               {initials || 'SG'}

@@ -63,7 +63,7 @@ export default function KpiCard({
 
   return (
     <div
-      className={`bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-col justify-between ${styles.accentBorder} ${className}`}
+      className={`sg-kpi-card bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-col justify-between ${styles.accentBorder} ${className}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -77,7 +77,7 @@ export default function KpiCard({
 
         {Icon && (
           <div
-            className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${styles.iconBg}`}
+            className={`sg-kpi-card__icon w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${styles.iconBg}`}
           >
             {React.isValidElement(Icon) ? Icon : <Icon className="w-4 h-4" />}
           </div>

@@ -43,7 +43,7 @@ const STEPS = [
     label: 'Outreach',
     sublabel: 'Human-Approved Send',
     icon: Send,
-    accent: 'text-indigo-600 bg-indigo-50 border-indigo-200',
+    accent: 'text-[#3b82f6] bg-blue-50 border-blue-200',
   },
   {
     step: '06',
@@ -56,7 +56,7 @@ const STEPS = [
 
 export default function WorkflowDiagram() {
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
+    <div className="sg-workflow bg-white rounded-xl border border-gray-200 shadow-sm p-4">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           Closed-Loop Retention Decision Pipeline
@@ -69,7 +69,7 @@ export default function WorkflowDiagram() {
           const Icon = item.icon;
           return (
             <React.Fragment key={item.step}>
-              <div className="flex-1 rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2.5 flex items-center gap-2.5 min-w-0">
+              <div className="sg-workflow__step flex-1 rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2.5 flex items-center gap-2.5 min-w-0">
                 <div
                   className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${item.accent}`}
                 >

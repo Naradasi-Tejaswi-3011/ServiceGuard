@@ -74,9 +74,9 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-gray-50">
+    <div className="sg-login min-h-screen flex flex-col lg:flex-row bg-gray-50">
       {/* Left Brand & Executive Value Panel */}
-      <div className="lg:w-[46%] bg-[#0f172a] text-white p-8 sm:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800">
+      <div className="sg-login__brand lg:w-[46%] bg-[#0f172a] text-white p-8 sm:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800">
         <div>
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#3b82f6] flex items-center justify-center shadow-sm">
@@ -139,7 +139,7 @@ export default function LoginPage() {
       </div>
 
       {/* Right Authentication Form & Demo Credentials */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
+      <div className="sg-login__auth flex-1 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md space-y-6">
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 sm:p-8">
             <div className="mb-6">

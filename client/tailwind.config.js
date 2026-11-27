@@ -19,8 +19,8 @@ export default {
           low: '#22c55e',
         },
         brand: {
-          blue: '#3b82f6',
-          'blue-dark': '#1d4ed8',
+          blue: '#246bce',
+          'blue-dark': '#1d59ad',
         }
       },
       fontFamily: {

@@ -5,9 +5,16 @@ import { ToastProvider } from './context/ToastContext';
 import { useAuth } from './hooks/useAuth';
 import Layout from './components/Layout';
 import LoadingSpinner from './components/LoadingSpinner';
+import { RoleGuard } from './components/RoleGuard';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
-const OverviewPage = lazy(() => import('./pages/OverviewPage'));
+
+// Role-specific Overview pages
+const OverviewManager = lazy(() => import('./pages/OverviewManager'));
+const OverviewAdmin = lazy(() => import('./pages/OverviewAdmin'));
+const OverviewAdvisor = lazy(() => import('./pages/OverviewAdvisor'));
+const OverviewAnalyst = lazy(() => import('./pages/OverviewAnalyst'));
+
 const RetentionCommandCenter = lazy(() => import('./pages/RetentionCommandCenter'));
 const Customer360Page = lazy(() => import('./pages/Customer360Page'));
 const CampaignStudioPage = lazy(() => import('./pages/CampaignStudioPage'));
@@ -35,6 +42,30 @@ function ProtectedRoute({ children }) {
   return <Layout>{children}</Layout>;
 }
 
+/**
+ * RoleAwareOverview - Dispatcher component that renders role-specific overview
+ */
+function RoleAwareOverview() {
+  const { role } = useAuth();
+
+  if (!role) {
+    return <div className="p-6 text-red-600">Error: No role found</div>;
+  }
+
+  switch (role) {
+    case 'admin':
+      return <OverviewAdmin />;
+    case 'service_manager':
+      return <OverviewManager />;
+    case 'advisor':
+      return <OverviewAdvisor />;
+    case 'analyst':
+      return <OverviewAnalyst />;
+    default:
+      return <OverviewManager />; // default fallback
+  }
+}
+
 function AppRoutes() {
   return (
     <Routes>
@@ -48,59 +79,84 @@ function AppRoutes() {
         }
       />
 
+      {/* Role-aware Overview Dashboard */}
       <Route
         path="/"
         element={
           <ProtectedRoute>
-            <OverviewPage />
+            <RoleAwareOverview />
           </ProtectedRoute>
         }
       />
+
+      {/* Customer Queue - accessible to Manager, Admin, Advisor */}
       <Route
         path="/retention"
         element={
           <ProtectedRoute>
-            <RetentionCommandCenter />
+            <RoleGuard allowedRoles={['service_manager', 'admin', 'advisor']}>
+              <RetentionCommandCenter />
+            </RoleGuard>
           </ProtectedRoute>
         }
       />
+
+      {/* Individual Customer - accessible to Manager, Admin, Advisor */}
       <Route
         path="/customers/:id"
         element={
           <ProtectedRoute>
-            <Customer360Page />
+            <RoleGuard allowedRoles={['service_manager', 'admin', 'advisor']}>
+              <Customer360Page />
+            </RoleGuard>
           </ProtectedRoute>
         }
       />
+
+      {/* Campaign Studio - only Manager and Admin */}
       <Route
         path="/campaigns"
         element={
           <ProtectedRoute>
-            <CampaignStudioPage />
+            <RoleGuard allowedRoles={['service_manager', 'admin']}>
+              <CampaignStudioPage />
+            </RoleGuard>
           </ProtectedRoute>
         }
       />
+
+      {/* Recovery Dashboard - Manager, Admin, Analyst */}
       <Route
         path="/recovery"
         element={
           <ProtectedRoute>
-            <RecoveryDashboardPage />
+            <RoleGuard allowedRoles={['service_manager', 'admin', 'analyst']}>
+              <RecoveryDashboardPage />
+            </RoleGuard>
           </ProtectedRoute>
         }
       />
+
+      {/* Model & Data - Admin and Analyst */}
       <Route
         path="/model"
         element={
           <ProtectedRoute>
-            <ModelDataPage />
+            <RoleGuard allowedRoles={['admin', 'analyst']}>
+              <ModelDataPage />
+            </RoleGuard>
           </ProtectedRoute>
         }
       />
+
+      {/* Settings - Admin and Analyst (for audit log access) */}
       <Route
         path="/settings"
         element={
           <ProtectedRoute>
-            <SettingsPage />
+            <RoleGuard allowedRoles={['admin', 'analyst']}>
+              <SettingsPage />
+            </RoleGuard>
           </ProtectedRoute>
         }
       />

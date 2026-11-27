@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   ShieldAlert,
@@ -14,24 +14,62 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { ROLE_LABELS } from '../utils/constants';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/retention', label: 'Retention Command Center', icon: ShieldAlert },
-  { to: '/campaigns', label: 'Campaign Studio', icon: Megaphone },
-  { to: '/recovery', label: 'Recovery Dashboard', icon: TrendingUp },
-  { to: '/model', label: 'Model & Data', icon: Cpu },
-  { to: '/settings', label: 'Settings', icon: Settings },
-];
+/**
+ * Get navigation items based on user role
+ */
+function getNavItemsByRole(role) {
+  const commonItems = [
+    { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+  ];
+
+  if (role === 'service_manager' || role === 'admin') {
+    return [
+      ...commonItems,
+      { to: '/retention', label: 'View Customers', icon: ShieldAlert },
+      { to: '/campaigns', label: 'Campaign Studio', icon: Megaphone },
+      { to: '/recovery', label: 'Recovery Results', icon: TrendingUp },
+      ...(role === 'admin' ? [
+        { to: '/model', label: 'Model & Data', icon: Cpu },
+        { to: '/settings', label: 'Settings', icon: Settings },
+      ] : []),
+    ];
+  }
+
+  if (role === 'advisor') {
+    return [
+      ...commonItems,
+      { to: '/retention', label: 'Search Customers', icon: ShieldAlert },
+    ];
+  }
+
+  if (role === 'analyst') {
+    return [
+      ...commonItems,
+      { to: '/recovery', label: 'Analytics', icon: TrendingUp },
+      { to: '/model', label: 'Model & Data', icon: Cpu },
+      { to: '/settings', label: 'Audit', icon: Settings },
+    ];
+  }
+
+  return commonItems;
+}
 
 export default function Sidebar({ isOpen = false, onClose }) {
   const { user, role, logout } = useAuth();
+  const navigate = useNavigate();
 
+  const navItems = getNavItemsByRole(role);
   const roleDisplay = ROLE_LABELS[role] || role || 'User';
   const initials = (user?.name || user?.email || 'SG')
     .split(/\s+/)
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join('');
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true }); // Redirect to login after logout
+  };
 
   return (
     <>
@@ -78,13 +116,17 @@ export default function Sidebar({ isOpen = false, onClose }) {
           )}
         </div>
 
-        {/* Navigation links */}
+        {/* Role-specific Navigation links */}
         <nav className="sg-sidebar__nav flex-1 py-5 space-y-1 overflow-y-auto sidebar-scroll" aria-label="Main navigation">
           <div className="px-5 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            Decision Workspace
+            {role === 'service_manager' && 'Recovery Workspace'}
+            {role === 'admin' && 'Admin Panel'}
+            {role === 'advisor' && 'Customer Support'}
+            {role === 'analyst' && 'Analytics'}
+            {!role && 'Navigation'}
           </div>
 
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          {navItems.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -137,7 +179,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
 
           <button
             type="button"
-            onClick={logout}
+            onClick={handleLogout}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 hover:text-white border border-slate-700 transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />

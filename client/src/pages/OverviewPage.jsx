@@ -14,6 +14,7 @@ import {
   RefreshCw,
   BookOpen,
   Presentation,
+  Cpu,
 } from 'lucide-react';
 import analyticsService from '../services/analyticsService';
 import useApi from '../hooks/useApi';

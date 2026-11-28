@@ -82,6 +82,12 @@ const customerSchema = new mongoose.Schema(
       default: 'Active',
       index: true,
     },
+    dataOrigin: {
+      type: String,
+      enum: ['synthetic', 'production', 'unknown'],
+      default: 'unknown',
+      index: true,
+    },
     riskScore: {
       type: Number,
       min: 0,

@@ -10,6 +10,7 @@ const riskEngine = require('../services/riskEngine');
 const revenueEngine = require('../services/revenueEngine');
 const recommendationEngine = require('../services/recommendationEngine');
 const modelEvaluator = require('../services/modelEvaluator');
+const logisticRiskTrainer = require('../services/logisticRiskTrainer');
 
 const groupByCustomerId = (docs) => {
   const map = new Map();
@@ -35,55 +36,56 @@ const runModel = async (req, res, next) => {
     if (customers.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'No customers found in database. Seed data before running the model.',
+        message: 'No customers found in database. Import or seed customer records first.',
       });
     }
 
+    const productionCustomers = customers.filter((customer) => customer.dataOrigin === 'production');
+    const syntheticCustomers = customers.filter((customer) => customer.dataOrigin === 'synthetic');
+    const unknownCustomers = customers.length - productionCustomers.length - syntheticCustomers.length;
+    const dataSource = productionCustomers.length > 0 ? 'production' : 'synthetic';
+    const trainingCustomers = dataSource === 'production' ? productionCustomers : syntheticCustomers;
+    if (trainingCustomers.length === 0) {
+      const message = syntheticCustomers.length === 0 && productionCustomers.length === 0
+        ? `Found ${unknownCustomers} customer record(s), but their source is unknown. Regenerate the synthetic demo dataset in Settings, or import records with verified production provenance; unknown records are deliberately not labeled as real.`
+        : 'No eligible customer records found. Regenerate demo data or import labeled dealership records.';
+      return res.status(422).json({ success: false, message });
+    }
+
+    const now = new Date();
+    const trainedRun = logisticRiskTrainer.train(
+      { customers: trainingCustomers, vehicles, serviceOrders, appointments, campaignResponses, referenceDate: now },
+      { dataSource, createdBy: req.user?.email || 'manual-trigger' }
+    );
+    const modelArtifact = trainedRun.modelArtifact;
     const vehicleMap = new Map();
-    vehicles.forEach((v) => {
-      if (!vehicleMap.has(v.customerId)) vehicleMap.set(v.customerId, v);
+    vehicles.forEach((vehicle) => {
+      if (!vehicleMap.has(vehicle.customerId)) vehicleMap.set(vehicle.customerId, vehicle);
     });
     const ordersMap = groupByCustomerId(serviceOrders);
     const aptsMap = groupByCustomerId(appointments);
     const respMap = groupByCustomerId(campaignResponses);
-
-    const now = new Date();
     const bulkOps = [];
+    const riskDistribution = { low: 0, medium: 0, high: 0 };
 
-    customers.forEach((customer) => {
+    trainingCustomers.forEach((customer) => {
       const cid = customer.customerId;
       const vehicle = vehicleMap.get(cid) || null;
       const custOrders = ordersMap.get(cid) || [];
       const custApts = aptsMap.get(cid) || [];
       const custResps = respMap.get(cid) || [];
-
       const risk = riskEngine.scoreCustomer(
-        customer,
-        vehicle,
-        custOrders,
-        custApts,
-        custResps,
-        now
+        customer, vehicle, custOrders, custApts, custResps, now, modelArtifact
+      );
+      const updatedCustomer = { ...customer, riskScore: risk.score, riskBand: risk.band };
+      const revenue = revenueEngine.calculateRevenueAtRisk(updatedCustomer, vehicle, custOrders);
+      const recommendation = recommendationEngine.evaluateCustomer(
+        updatedCustomer, vehicle, custOrders, custApts, custResps, revenue
       );
 
-      const updatedCustomer = {
-        ...customer,
-        riskScore: risk.score,
-        riskBand: risk.band,
-      };
-      const rev = revenueEngine.calculateRevenueAtRisk(
-        updatedCustomer,
-        vehicle,
-        custOrders
-      );
-      const rec = recommendationEngine.evaluateCustomer(
-        updatedCustomer,
-        vehicle,
-        custOrders,
-        custApts,
-        custResps,
-        rev
-      );
+      if (risk.band === 'Low') riskDistribution.low += 1;
+      else if (risk.band === 'Medium') riskDistribution.medium += 1;
+      else riskDistribution.high += 1;
 
       bulkOps.push({
         updateOne: {
@@ -93,11 +95,10 @@ const runModel = async (req, res, next) => {
               riskScore: risk.score,
               riskBand: risk.band,
               topRiskDrivers: risk.topDrivers,
-              revenueAtRisk: rev.revenueAtRisk,
-              forecastAnnualRevenue: rev.forecastAnnual,
-              recommendedAction:
-                rec.topRecommendation?.interventionType || customer.recommendedAction,
-              upliftSegment: rec.upliftSegment,
+              revenueAtRisk: revenue.revenueAtRisk,
+              forecastAnnualRevenue: revenue.forecastAnnual,
+              recommendedAction: recommendation.topRecommendation?.interventionType || customer.recommendedAction,
+              upliftSegment: recommendation.upliftSegment,
               lastModelRunAt: now,
             },
           },
@@ -105,20 +106,18 @@ const runModel = async (req, res, next) => {
       });
     });
 
-    if (bulkOps.length > 0) {
-      await Customer.bulkWrite(bulkOps);
-    }
-
-    const refreshedCustomers = await Customer.find().lean();
-    const modelRun = await modelEvaluator.run(
-      refreshedCustomers,
-      vehicles,
-      serviceOrders,
-      appointments,
-      {
-        createdBy: req.user?.email || 'manual-trigger',
-      }
-    );
+    await Customer.bulkWrite(bulkOps);
+    const trainingCustomerIds = new Set(trainingCustomers.map((customer) => customer.customerId));
+    const modelRun = await ModelRun.create({
+      ...trainedRun,
+      riskDistribution,
+      dataQualityIssues: modelEvaluator.detectDataQualityIssues(
+        trainingCustomers,
+        vehicles.filter((vehicle) => trainingCustomerIds.has(vehicle.customerId)),
+        serviceOrders.filter((order) => trainingCustomerIds.has(order.customerId)),
+        appointments.filter((appointment) => trainingCustomerIds.has(appointment.customerId))
+      ),
+    });
 
     await AuditLog.create({
       logId: `LOG-${uuidv4().slice(0, 8).toUpperCase()}`,
@@ -128,18 +127,19 @@ const runModel = async (req, res, next) => {
       entityType: 'ModelRun',
       entityId: modelRun.runId,
       afterState: {
+        dataSource,
         customersScored: bulkOps.length,
         rocAuc: modelRun.rocAuc,
         f1Score: modelRun.f1Score,
         riskDistribution: modelRun.riskDistribution,
       },
-      reason: 'Full customer risk, revenue-at-risk, and model evaluation re-run',
+      reason: `Trained and evaluated supervised logistic regression using ${dataSource} customer records`,
       ipAddress: req.ip || '',
     });
 
     return res.status(200).json({
       success: true,
-      message: `Scored ${bulkOps.length} customers in ${Date.now() - startTime}ms.`,
+      message: `Trained on ${modelRun.trainingRecords} records, evaluated on ${modelRun.testRecords} held-out records, and scored ${bulkOps.length} ${dataSource} customers in ${Date.now() - startTime}ms.`,
       data: modelRun,
     });
   } catch (err) {

@@ -124,10 +124,11 @@ export default function SettingsPage() {
   const loadSettingsPage = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setStatus(null);
     try {
       const [settingsRes, statusRes, dictRes, logsRes] = await Promise.all([
         settingsService.getSettings().catch(() => null),
-        settingsService.getStatus().catch(() => null),
+        settingsService.getStatus(),
         settingsService.getDictionary().catch(() => null),
         settingsService.getAuditLogs({ limit: 50 }).catch(() => []),
       ]);
@@ -163,7 +164,7 @@ export default function SettingsPage() {
     setMutatingData(true);
     try {
       await settingsService.seedData({ size: datasetSize });
-      showSuccess(`Synthetic dataset (${datasetSize}) generated and scored successfully.`);
+      showSuccess(`Synthetic demo dataset (${datasetSize}) generated and its demonstration model trained.`);
       setSeedDialogOpen(false);
       await loadSettingsPage();
     } catch (err) {
@@ -321,10 +322,10 @@ export default function SettingsPage() {
 
           <div className="inline-flex items-center gap-2 text-xs">
             <span className="text-slate-500">Data Freshness:</span>
-            <span className="px-2.5 py-0.5 rounded-full font-semibold bg-green-50 text-green-700 border border-green-200">
-              {status?.lastSeededAt || status?.lastUpdated
-                ? formatDate(status.lastSeededAt || status.lastUpdated, true)
-                : 'Ready / Not Seeded'}
+            <span className={`px-2.5 py-0.5 rounded-full font-semibold border ${status?.isSeeded ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+              {status?.latestModelRun?.runDate
+                ? `Model run ${formatDate(status.latestModelRun.runDate, true)}`
+                : status?.isSeeded ? 'Data seeded · model not run' : 'No data seeded'}
             </span>
           </div>
         </div>
@@ -332,20 +333,24 @@ export default function SettingsPage() {
         {/* Counts Summary */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
           {[
-            { label: 'Customers', val: status?.counts?.customers ?? status?.customers ?? 0 },
-            { label: 'Vehicles', val: status?.counts?.vehicles ?? status?.vehicles ?? 0 },
-            { label: 'Service Orders', val: status?.counts?.serviceOrders ?? status?.serviceOrders ?? 0 },
-            { label: 'Interventions', val: status?.counts?.interventions ?? status?.interventions ?? 0 },
-            { label: 'Campaigns', val: status?.counts?.campaigns ?? status?.campaigns ?? 0 },
+            { label: 'Customers', val: status?.collections?.customers },
+            { label: 'Vehicles', val: status?.collections?.vehicles },
+            { label: 'Service Orders', val: status?.collections?.serviceOrders },
+            { label: 'Interventions', val: status?.collections?.interventions },
+            { label: 'Campaigns', val: status?.collections?.campaigns },
           ].map((c) => (
             <div key={c.label} className="rounded-lg bg-gray-50 border border-gray-200 p-3">
               <p className="text-slate-500 text-[11px]">{c.label}</p>
               <p className="mt-1 text-base font-bold text-slate-900 tabular-nums">
-                {formatNumber(c.val)}
+                {c.val === undefined ? '—' : formatNumber(c.val)}
               </p>
             </div>
           ))}
         </div>
+
+        <p className="text-xs text-slate-600">
+          Current records — production: {status ? formatNumber(status.dataOriginCounts?.production ?? 0) : '—'}, synthetic: {status ? formatNumber(status.dataOriginCounts?.synthetic ?? 0) : '—'}, unknown origin: {status ? formatNumber(status.dataOriginCounts?.unknown ?? 0) : '—'}. Regenerating replaces the existing demo dataset; it does not create real dealership data.
+        </p>
 
         {/* Size Selector + Actions */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
@@ -687,8 +692,9 @@ export default function SettingsPage() {
         title="Regenerate Synthetic Dealership Dataset"
         message={`This will replace existing synthetic records with a fresh "${datasetSize}" dealership cohort and re-run risk scoring.`}
         details={[
-          'Deletes existing Customers, Vehicles, ServiceOrders, and Appointments',
-          'Deletes existing Interventions, Campaigns, and ModelRuns',
+          'Replaces existing Customers, Vehicles, ServiceOrders, and Appointments',
+          'Replaces existing Interventions, Campaigns, and ModelRuns',
+          'Preserves current user accounts; demo login accounts are created only if none exist',
           'Creates Priya Sharma, Rahul Verma, and Anita Rao scenario profiles',
         ]}
         variant="info"

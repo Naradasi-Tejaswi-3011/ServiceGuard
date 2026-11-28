@@ -12,17 +12,17 @@ const settingsService = {
   },
 
   async seedData(payload = { size: 'medium' }) {
-    const response = await api.post('/settings/seed', payload);
+    const response = await api.post('/data/seed', payload, { timeout: 300000 });
     return unwrapResponse(response);
   },
 
   async resetData() {
-    const response = await api.post('/settings/reset');
+    const response = await api.post('/data/reset');
     return unwrapResponse(response);
   },
 
   async getStatus() {
-    const response = await api.get('/settings/status');
+    const response = await api.get('/data/status');
     return unwrapResponse(response);
   },
 

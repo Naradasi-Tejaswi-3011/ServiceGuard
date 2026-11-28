@@ -335,5 +335,6 @@ module.exports = {
   calculatePrecisionRecallF1,
   buildConfusionMatrix,
   calculateFeatureImportance,
+  detectDataQualityIssues,
   run,
 };

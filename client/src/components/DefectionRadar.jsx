@@ -2,15 +2,16 @@ import React from 'react';
 import { AlertOctagon, ShieldAlert, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { formatCompactCurrency, formatNumber } from '../utils/formatters';
 
-export default function DefectionRadar({ data = {}, onSelectQuadrant }) {
+export default function DefectionRadar({ data, onSelectQuadrant }) {
+  const summary = data || {};
   const highCount =
-    data.immediateRisk ?? data.highRisk ?? data.high ?? data.red ?? 0;
+    summary.immediateRisk ?? summary.highRisk ?? summary.high ?? summary.red;
   const mediumCount =
-    data.preventable ?? data.mediumRisk ?? data.medium ?? data.amber ?? 0;
+    summary.preventable ?? summary.mediumRisk ?? summary.medium ?? summary.amber;
   const lowCount =
-    data.healthy ?? data.lowRisk ?? data.low ?? data.green ?? 0;
+    summary.healthy ?? summary.lowRisk ?? summary.low ?? summary.green;
   const recoveredCount =
-    data.recovered ?? data.recoveredCount ?? data.blue ?? 0;
+    summary.recovered ?? summary.recoveredCount ?? summary.blue;
 
   const quadrants = [
     {
@@ -18,7 +19,7 @@ export default function DefectionRadar({ data = {}, onSelectQuadrant }) {
       title: 'Immediate Risk',
       subtitle: 'Defection score ≥ 70% • Urgent outreach',
       count: highCount,
-      revenue: data.immediateRiskRevenue ?? data.highRiskRevenue,
+      revenue: summary.immediateRiskRevenue ?? summary.highRiskRevenue,
       icon: AlertOctagon,
       cardClass: 'bg-red-50/70 border-red-200 hover:border-red-300',
       titleClass: 'text-red-800',
@@ -30,7 +31,7 @@ export default function DefectionRadar({ data = {}, onSelectQuadrant }) {
       title: 'Preventable Risk',
       subtitle: 'Defection score 40%–69% • High persuasion',
       count: mediumCount,
-      revenue: data.preventableRevenue ?? data.mediumRiskRevenue,
+      revenue: summary.preventableRevenue ?? summary.mediumRiskRevenue,
       icon: ShieldAlert,
       cardClass: 'bg-amber-50/70 border-amber-200 hover:border-amber-300',
       titleClass: 'text-amber-800',
@@ -39,10 +40,10 @@ export default function DefectionRadar({ data = {}, onSelectQuadrant }) {
     },
     {
       key: 'Low',
-      title: 'Healthy Retained',
-      subtitle: 'Defection score < 40% • Active service cycle',
+      title: 'Lower Risk',
+      subtitle: 'Defection score < 40% • not proof of retention',
       count: lowCount,
-      revenue: data.healthyRevenue ?? data.lowRiskRevenue,
+      revenue: summary.healthyRevenue ?? summary.lowRiskRevenue,
       icon: ShieldCheck,
       cardClass: 'bg-green-50/70 border-green-200 hover:border-green-300',
       titleClass: 'text-green-800',
@@ -52,9 +53,9 @@ export default function DefectionRadar({ data = {}, onSelectQuadrant }) {
     {
       key: 'Recovered',
       title: 'Recovered / Booked',
-      subtitle: 'Returned via retention intervention',
+      subtitle: 'Marked recovered or has an upcoming booking',
       count: recoveredCount,
-      revenue: data.recoveredRevenue,
+      revenue: summary.recoveredRevenue,
       icon: CheckCircle2,
       cardClass: 'bg-blue-50/70 border-blue-200 hover:border-blue-300',
       titleClass: 'text-blue-900',
@@ -69,7 +70,7 @@ export default function DefectionRadar({ data = {}, onSelectQuadrant }) {
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Defection Radar Summary</h3>
           <p className="text-xs text-slate-500">
-            Real-time customer segmentation by churn urgency and recovery outcome
+            Counts show risk distribution across the matching cohort, regardless of the selected risk-band filter. Logistic-regression labels reflect current status, not verified future churn.
           </p>
         </div>
       </div>
@@ -103,7 +104,7 @@ export default function DefectionRadar({ data = {}, onSelectQuadrant }) {
 
               <div className="mt-2 flex items-baseline justify-between gap-2">
                 <span className={`text-2xl font-bold tabular-nums ${q.countClass}`}>
-                  {formatNumber(q.count)}
+                  {q.count === undefined || q.count === null ? '—' : formatNumber(q.count)}
                 </span>
                 {q.revenue !== undefined && q.revenue !== null && (
                   <span className="text-xs font-semibold text-slate-700 tabular-nums">

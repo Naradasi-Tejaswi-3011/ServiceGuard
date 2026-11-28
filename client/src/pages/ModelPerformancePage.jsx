@@ -23,7 +23,7 @@ import modelService from '../services/modelService';
 import analyticsService from '../services/analyticsService';
 import { useToast } from '../context/ToastContext';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { formatNumber, formatPercent } from '../utils/formatters';
+import { formatDate, formatNumber, formatPercent } from '../utils/formatters';
 
 /**
  * ModelPerformancePage - Analyst dashboard for model accuracy & feature importance
@@ -84,22 +84,18 @@ export default function ModelPerformancePage() {
   }
 
   const metrics = performance?.metrics || performance || latest?.metrics || {};
-  const confusion =
-	performance?.confusionMatrix ||
-	metrics?.confusionMatrix ||
-	latest?.confusionMatrix || {
-	  tp: 0,
-	  fp: 0,
-	  fn: 0,
-	  tn: 0,
-	};
-
-  // Calculate accuracy metrics
-  const accuracy =
-	(confusion.tp + confusion.tn) / (confusion.tp + confusion.fp + confusion.fn + confusion.tn) || 0;
-  const precision = confusion.tp / (confusion.tp + confusion.fp) || 0;
-  const recall = confusion.tp / (confusion.tp + confusion.fn) || 0;
-  const f1 = (2 * precision * recall) / (precision + recall) || 0;
+  const rawConfusion = performance?.confusionMatrix || metrics?.confusionMatrix || latest?.confusionMatrix || {};
+  const confusion = {
+	tp: Number(rawConfusion.tp ?? rawConfusion.truePositive ?? 0),
+	fp: Number(rawConfusion.fp ?? rawConfusion.falsePositive ?? 0),
+	fn: Number(rawConfusion.fn ?? rawConfusion.falseNegative ?? 0),
+	tn: Number(rawConfusion.tn ?? rawConfusion.trueNegative ?? 0),
+  };
+  const totalPredictions = confusion.tp + confusion.fp + confusion.fn + confusion.tn;
+  const accuracy = Number(metrics.accuracy ?? (totalPredictions > 0 ? (confusion.tp + confusion.tn) / totalPredictions : 0));
+  const precision = Number(metrics.precision ?? (confusion.tp + confusion.fp > 0 ? confusion.tp / (confusion.tp + confusion.fp) : 0));
+  const recall = Number(metrics.recall ?? (confusion.tp + confusion.fn > 0 ? confusion.tp / (confusion.tp + confusion.fn) : 0));
+  const f1 = Number(metrics.f1Score ?? (precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0));
 
   // Prepare feature importance chart data
   const chartFeatures = features
@@ -168,24 +164,29 @@ export default function ModelPerformancePage() {
 	  {/* Model Info */}
 	  <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
 		<h2 className="text-sm font-semibold text-slate-900 mb-4">Risk Model Info</h2>
-		<div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+		<div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
 		  <div>
 			<p className="text-slate-500 text-xs mb-1">Model Version</p>
-			<p className="font-semibold text-slate-900">sg-logreg-v1.2</p>
+			<p className="font-semibold text-slate-900">{latest?.modelVersion || 'No model trained'}</p>
 		  </div>
 		  <div>
 			<p className="text-slate-500 text-xs mb-1">Type</p>
-			<p className="font-semibold text-slate-900">Logistic Regression</p>
+			<p className="font-semibold text-slate-900">{latest?.modelType || '—'}</p>
 		  </div>
 		  <div>
 			<p className="text-slate-500 text-xs mb-1">Last Updated</p>
-			<p className="font-semibold text-slate-900">{latest?.runDate || 'Today'}</p>
+			<p className="font-semibold text-slate-900">{latest?.runDate ? formatDate(latest.runDate, true) : '—'}</p>
 		  </div>
 		  <div>
 			<p className="text-slate-500 text-xs mb-1">Features Used</p>
-			<p className="font-semibold text-slate-900">{features.length} variables</p>
+			<p className="font-semibold text-slate-900">{latest ? `${features.length} variables` : '—'}</p>
+		  </div>
+		  <div>
+			<p className="text-slate-500 text-xs mb-1">Training Source</p>
+			<p className="font-semibold capitalize text-slate-900">{latest?.dataSource || '—'}</p>
 		  </div>
 		</div>
+		{latest && <p className="mt-4 text-xs text-slate-600">Fit: {formatNumber(latest.trainingRecords)} records · Holdout: {formatNumber(latest.testRecords)} records · {latest.labelDefinition}</p>}
 	  </div>
 
 	  {/* Accuracy Metrics Grid */}
@@ -193,28 +194,28 @@ export default function ModelPerformancePage() {
 		{[
 		  {
 			label: 'Accuracy',
-			value: formatPercent(accuracy * 100),
+			value: latest ? formatPercent(accuracy * 100) : '—',
 			desc: 'Correct predictions',
 			color: 'bg-blue-50',
 			icon: '🎯',
 		  },
 		  {
 			label: 'Precision',
-			value: formatPercent(precision * 100),
+			value: latest ? formatPercent(precision * 100) : '—',
 			desc: 'When we predict "at-risk", how often correct?',
 			color: 'bg-green-50',
 			icon: '✓',
 		  },
 		  {
 			label: 'Recall',
-			value: formatPercent(recall * 100),
+			value: latest ? formatPercent(recall * 100) : '—',
 			desc: 'What % of truly at-risk we catch',
 			color: 'bg-amber-50',
 			icon: '🔍',
 		  },
 		  {
 			label: 'F1 Score',
-			value: formatPercent(f1 * 100),
+			value: latest ? formatPercent(f1 * 100) : '—',
 			desc: 'Balance of precision & recall',
 			color: 'bg-purple-50',
 			icon: '⚖️',
@@ -242,24 +243,24 @@ export default function ModelPerformancePage() {
 		  <div className="text-xs space-y-3">
 			<div className="grid grid-cols-2 gap-3">
 			  <div className="bg-green-50 border border-green-200 rounded-lg p-3">
-				<p className="text-green-700 font-semibold">{formatNumber(confusion.tp)}</p>
+				<p className="text-green-700 font-semibold">							{latest ? formatNumber(confusion.tp) : '—'}</p>
 				<p className="text-green-600 text-[11px]">True Positives</p>
-				<p className="text-[10px] text-green-600 mt-1">At-risk & actually at-risk ✓</p>
+				<p className="text-[10px] text-green-600 mt-1">Predicted and labeled Dormant/Churned</p>
 			  </div>
 			  <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-				<p className="text-red-700 font-semibold">{formatNumber(confusion.fp)}</p>
+				<p className="text-red-700 font-semibold">							{latest ? formatNumber(confusion.fp) : '—'}</p>
 				<p className="text-red-600 text-[11px]">False Positives</p>
-				<p className="text-[10px] text-red-600 mt-1">Predicted at-risk but healthy ✗</p>
+				<p className="text-[10px] text-red-600 mt-1">Predicted positive but labeled Active/Recovered</p>
 			  </div>
 			  <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-				<p className="text-red-700 font-semibold">{formatNumber(confusion.fn)}</p>
+				<p className="text-red-700 font-semibold">							{latest ? formatNumber(confusion.fn) : '—'}</p>
 				<p className="text-red-600 text-[11px]">False Negatives</p>
-				<p className="text-[10px] text-red-600 mt-1">Missed at-risk customers ✗</p>
+				<p className="text-[10px] text-red-600 mt-1">Labeled Dormant/Churned but predicted negative</p>
 			  </div>
 			  <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-				<p className="text-blue-700 font-semibold">{formatNumber(confusion.tn)}</p>
+				<p className="text-blue-700 font-semibold">							{latest ? formatNumber(confusion.tn) : '—'}</p>
 				<p className="text-blue-600 text-[11px]">True Negatives</p>
-				<p className="text-[10px] text-blue-600 mt-1">Healthy & actually healthy ✓</p>
+				<p className="text-[10px] text-blue-600 mt-1">Predicted and labeled Active/Recovered</p>
 			  </div>
 			</div>
 		  </div>
@@ -273,19 +274,19 @@ export default function ModelPerformancePage() {
 		  </h2>
 		  <div className="space-y-3 text-sm text-slate-700">
 			<div className="bg-green-50 border border-green-200 rounded-lg p-3">
-			  <p className="font-semibold text-green-900 mb-1">✓ High Precision ({formatPercent(precision * 100)})</p>
-			  <p className="text-xs text-green-800">When we flag a customer as "at-risk", it's usually correct</p>
+			  <p className="font-semibold text-green-900 mb-1">Holdout precision ({latest ? formatPercent(precision * 100) : '—'})</p>
+			  <p className="text-xs text-green-800">Share of positive status-proxy predictions that matched the held-out labels</p>
 			</div>
 			<div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-			  <p className="font-semibold text-amber-900 mb-1">🔍 Recall Rate ({formatPercent(recall * 100)})</p>
-			  <p className="text-xs text-amber-800">We catch {formatPercent(recall * 100)} of truly at-risk customers, but miss some</p>
+			  <p className="font-semibold text-amber-900 mb-1">🔍 Holdout recall ({latest ? formatPercent(recall * 100) : '—'})</p>
+			  <p className="text-xs text-amber-800">Share of positive status-proxy labels detected in the held-out set</p>
 			</div>
 			<div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
 			  <p className="font-semibold text-blue-900 mb-1">💡 Recommendation</p>
 			  <p className="text-xs text-blue-800">
-				{recall > 0.8 && precision > 0.7
-				  ? '✓ Model is reliable for deployment'
-				  : '⚠ Review model tuning before full rollout'}
+				{latest?.dataSource === 'production'
+				  ? 'Review these holdout results with dealership owners before any pilot; they do not prove intervention effectiveness.'
+				  : 'Demo/synthetic metrics are not evidence of real-world performance. Use labeled dealership outcomes before a pilot.'}
 			  </p>
 			</div>
 		  </div>
@@ -362,9 +363,7 @@ export default function ModelPerformancePage() {
 	  <div className="bg-blue-50 border border-blue-200 rounded-xl p-5">
 		<p className="text-sm font-semibold text-blue-900 mb-2">📊 Technical Note</p>
 		<p className="text-xs text-blue-800">
-		  This model uses logistic regression with fixed, authored weights—not machine learning trained on dealer data.
-		  It's designed to demonstrate the concept of explainable risk scoring. Real deployment would require training
-		  on your dealership's historical data and measuring actual retention outcomes.
+		  This is an L2-regularized logistic-regression model fitted by gradient descent, using labeled customer-status records and a held-out customer split. Positive labels are Dormant/Churned; negative labels are Active/Recovered; At Risk records are excluded. Data source: {latest?.dataSource || 'none'}. Synthetic data is useful only for demonstrating the pipeline; validating real retention requires representative dealership records and confirmed future outcomes.
 		</p>
 	  </div>
 	</div>

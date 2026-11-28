@@ -110,32 +110,17 @@ Customer & Vehicle Data
 
 ## Risk Scoring Approach
 
-**Method:** Logistic-regression-style scoring engine in Node.js
+**Method:** L2-regularized logistic regression, fitted in Node.js by batch gradient descent. The `Run Risk Model` action fits coefficients from labeled records, evaluates a deterministic customer-level holdout, persists the fitted artifact, then uses that artifact for scores and risk-driver explanations.
 
-```
-score = sigmoid(Σ weight_i × normalized_feature_i + overrides)
-```
+**Training labels:** Dormant/Churned are positive; Active/Recovered are negative; At Risk is excluded. Training requires at least 10 examples in each class. The holdout is stratified by label and split by customer ID so one customer's records cannot appear in both sets.
 
-**Key features and weights:**
-| Feature | Weight |
-|---|---|
-| Days since last service | 0.28 |
-| KM since last service | 0.22 |
-| Overdue mileage | 0.18 |
-| Missed appointments | 0.25 |
-| No-show count | 0.22 |
-| Ignored reminders | 0.20 |
-| Has booked appointment | −0.35 |
-| Warranty expired | 0.18 |
-| Campaign response rate | −0.15 |
-| Low satisfaction flag | 0.15 |
+**Important limitation:** Seeded records and their statuses are synthetic. Metrics from them validate that the training pipeline runs; they do not establish real-world prediction quality. A production model requires representative, explicitly sourced dealership records and confirmed retention outcomes. The app does not connect to a DMS or import real dealer data yet. Existing records with unknown provenance are not used to train.
 
-**Risk bands:**
-- Low: 0–39%
-- Medium: 40–69%  
-- High: 70–100%
+**Features:** Service recency and mileage, vehicle age, service visits, appointment misses, reminder response, warranty status, satisfaction, declined work, booking, consent, and related service-history signals.
 
-**Explainability:** Each customer has feature contributions ranked by absolute impact (displayed as risk drivers in Customer 360).
+**Risk bands:** Low ≤ 39%, Medium 40–69%, High ≥ 70%. These are operational bands over the model score, not calibrated business probabilities.
+
+**Explainability:** Per-customer feature contributions are derived from the fitted coefficients and ranked by absolute impact in Customer 360.
 
 ---
 
@@ -372,7 +357,7 @@ Base URL: `/api/v1`
 3. **No causal uplift:** Uplift segments are hypotheses, not validated with treatment/control experiments.
 4. **No LLM:** Outreach messages use deterministic templates (LLM available if API key provided).
 5. **No DMS integration:** In production, data would come from the dealer's DMS, CRM, and appointment system.
-6. **Model not retrained:** The risk model uses fixed weights. In production, it would be periodically retrained on fresh DMS data.
+6. **No production data integration:** The model can fit on labeled records in the database, but the included records are synthetic; real dealership data ingestion, outcome validation, calibration, and monitoring are still required.
 
 ---
 

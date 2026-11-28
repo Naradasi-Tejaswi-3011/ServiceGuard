@@ -123,7 +123,7 @@ export default function RetentionCommandCenter() {
   // Data state
   const [customers, setCustomers] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, totalPages: 1 });
-  const [radarData, setRadarData] = useState({});
+  const [radarData, setRadarData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [exporting, setExporting] = useState(false);
@@ -157,6 +157,7 @@ export default function RetentionCommandCenter() {
   const fetchCustomers = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setRadarData(null);
     try {
       const result = await customerService.getCustomers(
         {
@@ -178,16 +179,7 @@ export default function RetentionCommandCenter() {
         }
       );
 
-      if (result?.summary) {
-        setRadarData(result.summary);
-      } else {
-        // Compute current-page summary fallback when server summary isn't attached
-        const high = list.filter((c) => getRiskBand(c) === 'High').length;
-        const medium = list.filter((c) => getRiskBand(c) === 'Medium').length;
-        const low = list.filter((c) => getRiskBand(c) === 'Low').length;
-        const recovered = list.filter((c) => ['Completed', 'Booked', 'Recovered'].includes(getStatus(c))).length;
-        setRadarData({ immediateRisk: high, preventable: medium, healthy: low, recovered });
-      }
+      setRadarData(result?.summary || null);
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Failed to load at-risk customers');
     } finally {

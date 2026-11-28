@@ -13,7 +13,17 @@ const ModelRun = require('../models/ModelRun');
 const { seedDatabase } = require('../seed/index');
 const constants = require('../config/constants');
 
+let seedInProgress = false;
+
 const seed = async (req, res, next) => {
+  if (seedInProgress) {
+    return res.status(409).json({
+      success: false,
+      message: 'A dataset generation is already running. Wait for it to finish, then refresh data status.',
+    });
+  }
+
+  seedInProgress = true;
   try {
     const requestedSize = String(
       req.body?.size || req.query?.size || 'demo'
@@ -33,14 +43,14 @@ const seed = async (req, res, next) => {
     });
   } catch (err) {
     return next(err);
+  } finally {
+    seedInProgress = false;
   }
 };
 
 const reset = async (req, res, next) => {
   try {
     await Promise.all([
-      Dealership.deleteMany({}),
-      User.deleteMany({}),
       Customer.deleteMany({}),
       Vehicle.deleteMany({}),
       ServiceOrder.deleteMany({}),
@@ -54,11 +64,36 @@ const reset = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
-      message: 'All ServiceGuard collections have been cleared.',
+      message: 'Synthetic operational data has been cleared. User accounts and dealerships were preserved.',
     });
   } catch (err) {
     return next(err);
   }
+};
+
+const getCompletenessMetric = async (name, Model, fields) => {
+  const checks = fields.flatMap((field) => [
+    { $ne: [`$${field}`, null] },
+    { $ne: [`$${field}`, ''] },
+  ]);
+  const [summary] = await Model.aggregate([
+    {
+      $group: {
+        _id: null,
+        total: { $sum: 1 },
+        complete: { $sum: { $cond: [{ $and: checks }, 1, 0] } },
+      },
+    },
+  ]);
+  const total = summary?.total || 0;
+  const complete = summary?.complete || 0;
+  return {
+    name,
+    total,
+    complete,
+    missing: total - complete,
+    percentage: total > 0 ? Number(((complete / total) * 100).toFixed(1)) : null,
+  };
 };
 
 const status = async (req, res, next) => {
@@ -76,6 +111,10 @@ const status = async (req, res, next) => {
       auditLogs,
       modelRuns,
       latestRun,
+      sourceGroups,
+      statusGroups,
+      qualityMetrics,
+      vehicleBrandDistribution,
     ] = await Promise.all([
       Dealership.countDocuments(),
       User.countDocuments(),
@@ -88,8 +127,38 @@ const status = async (req, res, next) => {
       Intervention.countDocuments(),
       AuditLog.countDocuments(),
       ModelRun.countDocuments(),
-      ModelRun.findOne().sort({ runDate: -1 }).select('runId runDate modelVersion rocAuc').lean(),
+      ModelRun.findOne().sort({ runDate: -1 }).select('runId runDate modelVersion modelType dataSource trainingRecords testRecords rocAuc precision recall f1Score accuracy labelDefinition').lean(),
+      Customer.aggregate([
+        { $group: { _id: { $ifNull: ['$dataOrigin', 'unknown'] }, count: { $sum: 1 } } },
+      ]),
+      Customer.aggregate([
+        { $group: { _id: { origin: { $ifNull: ['$dataOrigin', 'unknown'] }, status: '$customerStatus' }, count: { $sum: 1 } } },
+      ]),
+      Promise.all([
+        getCompletenessMetric('Customer profile', Customer, ['customerId', 'acquisitionDate', 'dealershipId']),
+        getCompletenessMetric('Contact information', Customer, ['phoneMasked', 'emailMasked']),
+        getCompletenessMetric('Vehicle data', Vehicle, ['vehicleId', 'make', 'model', 'currentMileage']),
+        getCompletenessMetric('Service history', ServiceOrder, ['serviceOrderId', 'serviceDate', 'customerId', 'mileageAtService']),
+        getCompletenessMetric('Appointment data', Appointment, ['appointmentId', 'scheduledDate', 'appointmentStatus']),
+      ]),
+      Vehicle.aggregate([
+        { $group: { _id: '$make', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+      ]),
     ]);
+
+    const dataOriginCounts = { production: 0, synthetic: 0, unknown: 0 };
+    sourceGroups.forEach(({ _id, count }) => {
+      if (Object.prototype.hasOwnProperty.call(dataOriginCounts, _id)) dataOriginCounts[_id] = count;
+      else dataOriginCounts.unknown += count;
+    });
+    const labeledStatuses = new Set(['Active', 'Recovered', 'Dormant', 'Churned']);
+    const labeledCustomerCounts = { production: 0, synthetic: 0, unknown: 0 };
+    statusGroups.forEach(({ _id, count }) => {
+      if (labeledStatuses.has(_id.status) && Object.prototype.hasOwnProperty.call(labeledCustomerCounts, _id.origin)) {
+        labeledCustomerCounts[_id.origin] += count;
+      }
+    });
 
     const readyStateMap = {
       0: 'disconnected',
@@ -116,6 +185,13 @@ const status = async (req, res, next) => {
           auditLogs,
           modelRuns,
         },
+        dataOriginCounts,
+        labeledCustomerCounts,
+        qualityMetrics,
+        vehicleBrandDistribution: vehicleBrandDistribution.map((item) => ({
+          brand: item._id || 'Unknown',
+          count: item.count,
+        })),
         latestModelRun: latestRun || null,
       },
     });

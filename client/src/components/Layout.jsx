@@ -59,8 +59,7 @@ export default function Layout({ children }) {
           <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
           <strong>Prototype mode</strong>
           <p>
-            Synthetic sample data and fixed-weight scoring.
-            Outreach, campaign outcomes, and recovery figures are simulated; no real messages are sent.
+            Risk scoring is fitted from labeled customer records. Synthetic-data metrics are illustrative only; outreach, campaign outcomes, and recovery figures are simulated, and no real messages are sent.
           </p>
         </div>
 

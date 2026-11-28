@@ -21,6 +21,7 @@ import {
   Pie,
 } from 'recharts';
 import analyticsService from '../services/analyticsService';
+import settingsService from '../services/settingsService';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { formatNumber, formatPercent } from '../utils/formatters';
 
@@ -30,6 +31,7 @@ import { formatNumber, formatPercent } from '../utils/formatters';
  */
 export default function DataQualityPage() {
   const [analytics, setAnalytics] = useState(null);
+  const [dataStatus, setDataStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -37,8 +39,12 @@ export default function DataQualityPage() {
 	setLoading(true);
 	setError(null);
 	try {
-	  const analyticsRes = await analyticsService.getModel().catch(() => null);
+	  const [analyticsRes, statusRes] = await Promise.all([
+		analyticsService.getModel().catch(() => null),
+		settingsService.getStatus(),
+	  ]);
 	  setAnalytics(analyticsRes || {});
+	  setDataStatus(statusRes || null);
 	} catch (err) {
 	  setError(err?.response?.data?.message || err?.message || 'Failed to load data quality metrics');
 	} finally {
@@ -54,108 +60,34 @@ export default function DataQualityPage() {
 	return <LoadingSpinner message="Analyzing data quality..." fullHeight />;
   }
 
-  // Mock data quality metrics (would come from backend)
-  const datasetOverview = analytics?.datasetOverview || {
-	customers: 1000,
-	vehicles: 1050,
-	serviceOrders: 3245,
-	appointments: 1892,
-	dealershipCount: 3,
+  const collections = dataStatus?.collections || {};
+  const datasetOverview = {
+	customers: collections.customers,
+	vehicles: collections.vehicles,
+	serviceOrders: collections.serviceOrders,
+	appointments: collections.appointments,
+	dealershipCount: collections.dealerships,
   };
-
-  const qualityMetrics = [
-	{
-	  name: 'Customer Records',
-	  total: 1000,
-	  complete: 987,
-	  missing: 13,
-	  validation: 98.7,
-	},
-	{
-	  name: 'Contact Information',
-	  total: 1000,
-	  complete: 995,
-	  missing: 5,
-	  validation: 99.5,
-	},
-	{
-	  name: 'Vehicle Data',
-	  total: 1050,
-	  complete: 1043,
-	  missing: 7,
-	  validation: 99.3,
-	},
-	{
-	  name: 'Service History',
-	  total: 3245,
-	  complete: 3198,
-	  missing: 47,
-	  validation: 98.6,
-	},
-	{
-	  name: 'Warranty Info',
-	  total: 1000,
-	  complete: 876,
-	  missing: 124,
-	  validation: 87.6,
-	},
-	{
-	  name: 'Satisfaction Data',
-	  total: 892,
-	  complete: 845,
-	  missing: 47,
-	  validation: 94.7,
-	},
-  ];
-
+  const qualityMetrics = dataStatus?.qualityMetrics || [];
+  const latestModelRun = analytics?.latest || dataStatus?.latestModelRun;
+  const distribution = latestModelRun?.riskDistribution || {};
   const riskDistribution = [
-	{ name: 'Low Risk', value: 654, fill: '#10b981' },
-	{ name: 'Medium Risk', value: 246, fill: '#f59e0b' },
-	{ name: 'High Risk', value: 100, fill: '#ef4444' },
+	{ name: 'Low Risk', value: Number(distribution.low || 0), fill: '#10b981' },
+	{ name: 'Medium Risk', value: Number(distribution.medium || 0), fill: '#f59e0b' },
+	{ name: 'High Risk', value: Number(distribution.high || 0), fill: '#ef4444' },
   ];
-
-  const dataQualityIssues = [
-	{
-	  category: 'Missing Warranty Data',
-	  count: 124,
-	  severity: 'low',
-	  impact: 'Warranty status affects service recommendations. Low impact on risk scoring.',
-	},
-	{
-	  category: 'Missing Satisfaction Scores',
-	  count: 108,
-	  severity: 'low',
-	  impact: 'Historical satisfaction optional for risk. Defaults to neutral.',
-	},
-	{
-	  category: 'Incomplete Service History',
-	  count: 47,
-	  severity: 'medium',
-	  impact: 'Service recency is key risk factor. Impacts accuracy for ~4.7% of customers.',
-	},
-	{
-	  category: 'Duplicate Records',
-	  count: 5,
-	  severity: 'low',
-	  impact: 'Same customer registered twice. Deduplication applied.',
-	},
-	{
-	  category: 'Outlier Mileage',
-	  count: 23,
-	  severity: 'medium',
-	  impact: 'Vehicles with unusual mileage patterns. Manual review recommended.',
-	},
-  ];
-
-  const vehicleDistribution = [
-	{ brand: 'Maruti', count: 345 },
-	{ brand: 'Hyundai', count: 267 },
-	{ brand: 'Toyota', count: 198 },
-	{ brand: 'Kia', count: 156 },
-	{ brand: 'Other', count: 84 },
-  ];
-
-  const overallQualityScore = 96.2; // Calculated from all metrics
+  const riskTotal = riskDistribution.reduce((total, item) => total + item.value, 0);
+  const dataQualityIssues = (latestModelRun?.dataQualityIssues || []).map((issue) => ({
+	category: issue.message || issue.type,
+	count: Number(issue.count || 0),
+	severity: issue.severity || 'info',
+	impact: issue.impact || 'Review these records before using them for decisions.',
+  }));
+  const vehicleDistribution = dataStatus?.vehicleBrandDistribution || [];
+  const measuredRecords = qualityMetrics.reduce((sum, metric) => sum + metric.total, 0);
+  const overallQualityScore = measuredRecords > 0
+	? (qualityMetrics.reduce((sum, metric) => sum + metric.complete, 0) / measuredRecords) * 100
+	: null;
 
   return (
 	<div className="space-y-6">
@@ -194,12 +126,12 @@ export default function DataQualityPage() {
 	  <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
 		<div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
 		  <div>
-			<p className="text-sm text-slate-600 font-medium mb-1">Overall Data Quality Score</p>
+			<p className="text-sm text-slate-600 font-medium mb-1">Required-Field Completeness</p>
 			<div className="flex items-baseline gap-2">
-			  <span className="text-4xl font-bold text-emerald-600">{overallQualityScore.toFixed(1)}</span>
-			  <span className="text-lg text-slate-500">/100</span>
+			  <span className="text-4xl font-bold text-emerald-600">{overallQualityScore === null ? '—' : overallQualityScore.toFixed(1)}</span>
+			  <span className="text-lg text-slate-500">{overallQualityScore === null ? '' : '%'}</span>
 			</div>
-			<p className="text-xs text-slate-600 mt-2">Excellent • Ready for analytics and risk scoring</p>
+			<p className="text-xs text-slate-600 mt-2">{overallQualityScore === null ? 'No records available to assess' : `Required fields present across ${formatNumber(measuredRecords)} measured records`}</p>
 		  </div>
 		  <div className="w-full md:w-32 h-32">
 			<svg className="w-full h-full" viewBox="0 0 100 100">
@@ -218,12 +150,12 @@ export default function DataQualityPage() {
 				fill="none"
 				stroke="#10b981"
 				strokeWidth="8"
-				strokeDasharray={`${(overallQualityScore / 100) * 282.6} 282.6`}
+				strokeDasharray={`${((overallQualityScore || 0) / 100) * 282.6} 282.6`}
 				strokeLinecap="round"
 				style={{ transform: 'rotate(-90deg)', transformOrigin: '50% 50%' }}
 			  />
 			  <text x="50" y="50" textAnchor="middle" dy="0.3em" fontSize="20" fontWeight="bold" fill="#1e293b">
-				{overallQualityScore.toFixed(0)}%
+				{overallQualityScore === null ? '—' : `${overallQualityScore.toFixed(0)}%`}
 			  </text>
 			</svg>
 		  </div>
@@ -240,33 +172,33 @@ export default function DataQualityPage() {
 		  {[
 			{
 			  label: 'Customers',
-			  value: formatNumber(datasetOverview.customers),
-			  detail: 'Active customer records',
+			  value: dataStatus ? formatNumber(datasetOverview.customers) : '—',
+			  detail: 'Customer records',
 			},
 			{
 			  label: 'Vehicles',
-			  value: formatNumber(datasetOverview.vehicles),
+			  value: dataStatus ? formatNumber(datasetOverview.vehicles) : '—',
 			  detail: 'Registered vehicles',
 			},
 			{
 			  label: 'Service Orders',
-			  value: formatNumber(datasetOverview.serviceOrders),
+			  value: dataStatus ? formatNumber(datasetOverview.serviceOrders) : '—',
 			  detail: 'Total services',
 			},
 			{
 			  label: 'Appointments',
-			  value: formatNumber(datasetOverview.appointments),
+			  value: dataStatus ? formatNumber(datasetOverview.appointments) : '—',
 			  detail: 'Scheduled visits',
 			},
 			{
 			  label: 'Dealerships',
-			  value: formatNumber(datasetOverview.dealershipCount),
+			  value: dataStatus ? formatNumber(datasetOverview.dealershipCount) : '—',
 			  detail: 'Locations',
 			},
 			{
-			  label: 'Date Range',
-			  value: '24 Months',
-			  detail: 'Historical data',
+			  label: 'Last Model Run',
+			  value: latestModelRun?.runDate ? new Date(latestModelRun.runDate).toLocaleDateString() : '—',
+			  detail: 'Training/evaluation timestamp',
 			},
 		  ].map((item, idx) => (
 			<div key={idx} className="rounded-lg bg-slate-50 border border-slate-200 p-3">
@@ -291,16 +223,16 @@ export default function DataQualityPage() {
 			  <div key={idx}>
 				<div className="flex items-center justify-between mb-1">
 				  <p className="text-xs font-medium text-slate-900">{metric.name}</p>
-				  <p className="text-xs font-bold text-emerald-600">{metric.validation.toFixed(1)}%</p>
+				  <p className="text-xs font-bold text-emerald-600">{metric.percentage === null ? 'No records' : `${metric.percentage.toFixed(1)}%`}</p>
 				</div>
 				<div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
 				  <div
 					className="bg-gradient-to-r from-emerald-400 to-emerald-600 h-full rounded-full transition-all"
-					style={{ width: `${metric.validation}%` }}
+					style={{ width: `${metric.percentage ?? 0}%` }}
 				  />
 				</div>
 				<p className="text-[10px] text-slate-500 mt-1">
-				  {formatNumber(metric.complete)} complete, {metric.missing} missing
+				  {formatNumber(metric.complete)} complete, {formatNumber(metric.missing)} missing of {formatNumber(metric.total)}
 				</p>
 			  </div>
 			))}
@@ -310,7 +242,7 @@ export default function DataQualityPage() {
 		{/* Risk Distribution */}
 		<div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
 		  <h2 className="text-sm font-semibold text-slate-900 mb-4">Risk Score Distribution</h2>
-		  <ResponsiveContainer width="100%" height={250}>
+		  {riskTotal > 0 ? <ResponsiveContainer width="100%" height={250}>
 			<PieChart>
 			  <Pie
 				data={riskDistribution}
@@ -335,7 +267,7 @@ export default function DataQualityPage() {
 				}}
 			  />
 			</PieChart>
-		  </ResponsiveContainer>
+		  </ResponsiveContainer> : <p className="py-16 text-center text-sm text-slate-500">No model risk distribution recorded yet.</p>}
 		  <div className="mt-4 space-y-2 text-sm">
 			{riskDistribution.map((item, idx) => (
 			  <div key={idx} className="flex items-center justify-between">
@@ -347,7 +279,7 @@ export default function DataQualityPage() {
 				  <span className="text-slate-700">{item.name}</span>
 				</div>
 				<span className="font-semibold text-slate-900">
-				  {item.value} ({formatPercent((item.value / 1000) * 100)})
+				  {formatNumber(item.value)} ({formatPercent(riskTotal > 0 ? (item.value / riskTotal) * 100 : 0)})
 				</span>
 			  </div>
 			))}
@@ -362,7 +294,7 @@ export default function DataQualityPage() {
 		  Data Quality Issues & Resolution
 		</h2>
 		<div className="space-y-3">
-		  {dataQualityIssues.map((issue, idx) => (
+		  {dataQualityIssues.length === 0 ? <p className="text-sm text-slate-600">No recorded model-run quality findings. Run the model to assess linked records.</p> : dataQualityIssues.map((issue, idx) => (
 			<div
 			  key={idx}
 			  className={`rounded-lg border p-4 ${
@@ -411,7 +343,7 @@ export default function DataQualityPage() {
 	  {/* Vehicle Brand Distribution */}
 	  <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
 		<h2 className="text-sm font-semibold text-slate-900 mb-4">Vehicle Brand Distribution</h2>
-		<ResponsiveContainer width="100%" height={250}>
+		{vehicleDistribution.length > 0 ? <ResponsiveContainer width="100%" height={250}>
 		  <BarChart data={vehicleDistribution}>
 			<CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
 			<XAxis dataKey="brand" tick={{ fontSize: 12 }} />
@@ -426,33 +358,18 @@ export default function DataQualityPage() {
 			/>
 			<Bar dataKey="count" fill="#3b82f6" radius={[8, 8, 0, 0]} />
 		  </BarChart>
-		</ResponsiveContainer>
+		</ResponsiveContainer> : <p className="py-16 text-center text-sm text-slate-500">No vehicle records available.</p>}
 		<div className="mt-4 text-xs text-slate-600">
-		  <p>Most represented brands in dataset. Shows data diversity and segment coverage.</p>
+		  <p>Counts are grouped by vehicle make from the current database.</p>
 		</div>
 	  </div>
 
-	  {/* Recommendations */}
-	  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5">
-		<p className="text-sm font-semibold text-emerald-900 mb-3">✓ Data Quality Status</p>
-		<ul className="space-y-2 text-sm text-emerald-800">
-		  <li className="flex items-start gap-2">
-			<span className="text-emerald-600 font-bold mt-0.5">✓</span>
-			<span>Overall data quality is excellent (96.2%). Safe for analytics and risk scoring.</span>
-		  </li>
-		  <li className="flex items-start gap-2">
-			<span className="text-emerald-600 font-bold mt-0.5">✓</span>
-			<span>Missing warranty data (12.4%) is low-impact. Uses sensible defaults.</span>
-		  </li>
-		  <li className="flex items-start gap-2">
-			<span className="text-amber-600 font-bold mt-0.5">⚠</span>
-			<span>Service history incompleteness (4.7%) affects ~47 records. Consider manual review.</span>
-		  </li>
-		  <li className="flex items-start gap-2">
-			<span className="text-emerald-600 font-bold mt-0.5">✓</span>
-			<span>Outlier mileage detected on 23 vehicles. Flagged for human validation.</span>
-		  </li>
-		</ul>
+	  <div className="rounded-xl border border-blue-200 bg-blue-50 p-5">
+		<p className="text-sm font-semibold text-blue-900">Data provenance</p>
+		<p className="mt-2 text-sm text-blue-800">
+		  Production records: {formatNumber(dataStatus?.dataOriginCounts?.production || 0)}; synthetic demo records: {formatNumber(dataStatus?.dataOriginCounts?.synthetic || 0)}; unknown origin: {formatNumber(dataStatus?.dataOriginCounts?.unknown || 0)}.
+		  Model metrics are only as trustworthy as their source labels and outcomes.
+		</p>
 	  </div>
 	</div>
   );

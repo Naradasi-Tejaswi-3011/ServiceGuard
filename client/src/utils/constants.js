@@ -261,10 +261,10 @@ export const DEMO_SCENARIOS = [
 ];
 
 export const DATASET_SIZES = [
-  { value: 'demo', label: 'Demo (50 customers)', count: 50 },
+  { value: 'demo', label: 'Demo (1,000 customers)', count: 1000 },
   { value: 'small', label: 'Small (250 customers)', count: 250 },
-  { value: 'medium', label: 'Medium (1,000 customers)', count: 1000 },
-  { value: 'large', label: 'Large (3,000 customers)', count: 3000 },
+  { value: 'medium', label: 'Medium (2,500 customers)', count: 2500 },
+  { value: 'large', label: 'Large (5,000 customers)', count: 5000 },
 ];
 
 export const ROLE_LABELS = {

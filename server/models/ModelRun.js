@@ -26,6 +26,12 @@ const modelRunSchema = new mongoose.Schema({
     type: String,
     default: 'sg-logreg-v1.2',
   },
+  modelType: { type: String, default: 'Fixed-weight demo scoring' },
+  trainingMethod: { type: String, default: 'heuristic_proxy' },
+  dataSource: { type: String, enum: ['synthetic', 'production', 'unknown'], default: 'unknown' },
+  labelDefinition: { type: String, default: '' },
+  classCounts: { type: mongoose.Schema.Types.Mixed, default: {} },
+  modelArtifact: { type: mongoose.Schema.Types.Mixed, default: null },
   trainingRecords: {
     type: Number,
     required: true,

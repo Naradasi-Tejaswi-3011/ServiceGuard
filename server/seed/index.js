@@ -38,6 +38,7 @@ const riskEngine = require('../services/riskEngine');
 const revenueEngine = require('../services/revenueEngine');
 const recommendationEngine = require('../services/recommendationEngine');
 const modelEvaluator = require('../services/modelEvaluator');
+const logisticRiskTrainer = require('../services/logisticRiskTrainer');
 
 const FIRST_NAMES = [
   'Aarav', 'Vivaan', 'Aditya', 'Vihaan', 'Arjun', 'Sai', 'Reyansh', 'Ayaan', 'Krishna', 'Ishaan',
@@ -465,7 +466,6 @@ const seedDatabase = async ({
   // Clear collections cleanly in reverse dependency order
   await Promise.all([
     Dealership.deleteMany({}),
-    User.deleteMany({}),
     Customer.deleteMany({}),
     Vehicle.deleteMany({}),
     ServiceOrder.deleteMany({}),
@@ -516,8 +516,13 @@ const seedDatabase = async ({
       dealershipId: 'ALL',
     },
   ];
-  await User.insertMany(users);
-  console.log(`Seeded ${users.length} demo users (password: Demo@123).`);
+  const existingUserCount = await User.countDocuments();
+  if (existingUserCount === 0) {
+    await User.insertMany(users);
+    console.log(`Seeded ${users.length} demo users (password: Demo@123).`);
+  } else {
+    console.log(`Preserved ${existingUserCount} existing user account(s).`);
+  }
 
   // 3. Customers + Behavioral Archetypes
   const {
@@ -1048,8 +1053,12 @@ const seedDatabase = async ({
     });
   }
 
-  // 8. Run Risk Engine, Revenue Engine, and Recommendation Engine across ALL customers
-  console.log('Running risk scoring, revenue-at-risk, and recommendation engines across all customers...');
+  // 8. Fit and apply a supervised model to the explicitly synthetic demo cohort
+  console.log('Training the demo logistic-regression model from synthetic labeled records...');
+  const trainedModel = logisticRiskTrainer.train(
+    { customers, vehicles, serviceOrders, appointments, campaignResponses, referenceDate: refDate },
+    { dataSource: 'synthetic', createdBy: 'seed-script' }
+  );
   const interventions = [];
   let intCounter = 1;
   let highCount = 0;
@@ -1069,7 +1078,8 @@ const seedDatabase = async ({
       custOrders,
       custApts,
       custResps,
-      refDate
+      refDate,
+      trainedModel.modelArtifact
     );
 
     customer.riskScore = riskResult.score;
@@ -1194,6 +1204,11 @@ const seedDatabase = async ({
     }
   });
 
+  // Keep generated sample records out of production training cohorts.
+  customers.forEach((customer) => {
+    customer.dataOrigin = 'synthetic';
+  });
+
   // Bulk insert all collections
   console.log('Writing generated records to MongoDB...');
   await insertInBatches(Customer, customers);
@@ -1204,14 +1219,17 @@ const seedDatabase = async ({
   await insertInBatches(CampaignResponse, campaignResponses);
   await insertInBatches(Intervention, interventions);
 
-  // 9. Create ModelRun evaluation record
-  const modelRun = await modelEvaluator.run(
-    customers,
-    vehicles,
-    serviceOrders,
-    appointments,
-    { createdBy: 'seed-script' }
-  );
+  // 9. Persist the fitted model and its held-out evaluation results
+  const modelRun = await ModelRun.create({
+    ...trainedModel,
+    riskDistribution: { low: lowCount, medium: medCount, high: highCount },
+    dataQualityIssues: modelEvaluator.detectDataQualityIssues(
+      customers,
+      vehicles,
+      serviceOrders,
+      appointments
+    ),
+  });
 
   // 10. Seed initial AuditLog
   await AuditLog.create({

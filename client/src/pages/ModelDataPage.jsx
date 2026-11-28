@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Cpu,
   Database,
@@ -23,6 +24,7 @@ import {
 } from 'recharts';
 import modelService from '../services/modelService';
 import analyticsService from '../services/analyticsService';
+import settingsService from '../services/settingsService';
 import { useToast } from '../context/ToastContext';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
@@ -45,6 +47,7 @@ export default function ModelDataPage() {
   const [performance, setPerformance] = useState(null);
   const [features, setFeatures] = useState([]);
   const [modelAnalytics, setModelAnalytics] = useState(null);
+  const [dataStatus, setDataStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
@@ -54,11 +57,12 @@ export default function ModelDataPage() {
 	setLoading(true);
 	setError(null);
 	try {
-	  const [latestRes, perfRes, featRes, analyticsRes] = await Promise.all([
+	  const [latestRes, perfRes, featRes, analyticsRes, statusRes] = await Promise.all([
 		modelService.getLatest().catch(() => null),
 		modelService.getPerformance().catch(() => null),
 		modelService.getFeatureImportance().catch(() => []),
 		analyticsService.getModel().catch(() => null),
+		settingsService.getStatus(),
 	  ]);
 
 	  setLatest(latestRes);
@@ -68,6 +72,7 @@ export default function ModelDataPage() {
 		: featRes?.features || featRes?.featureImportance || analyticsRes?.featureImportance || [];
 	  setFeatures(featList.slice(0, 10));
 	  setModelAnalytics(analyticsRes || {});
+	  setDataStatus(statusRes || null);
 	} catch (err) {
 	  setError(err?.response?.data?.message || err?.message || 'Failed to load model transparency data');
 	} finally {
@@ -82,8 +87,8 @@ export default function ModelDataPage() {
   const handleRunModel = async () => {
 	setRunning(true);
 	try {
-	  await modelService.runModel();
-	  showSuccess('Risk model re-scored successfully across all active vehicles.');
+	  const run = await modelService.runModel();
+	  showSuccess(`Trained on ${formatNumber(run.trainingRecords)} records and scored ${formatNumber(run.testRecords)} held-out records.`);
 	  await loadModelTransparency();
 	} catch (err) {
 	  showError(err?.response?.data?.message || err?.message || 'Failed to run model');
@@ -96,16 +101,17 @@ export default function ModelDataPage() {
 	return <LoadingSpinner message="Loading model diagnostics and data quality checks..." fullHeight />;
   }
 
-  const datasetOverview = modelAnalytics?.datasetOverview || latest?.datasetOverview || latest?.dataset || {};
+  const datasetOverview = dataStatus?.collections || {};
   const metrics = performance?.metrics || performance || latest?.metrics || {};
-  const confusion = performance?.confusionMatrix || metrics?.confusionMatrix || modelAnalytics?.confusionMatrix || {
-	tp: 0,
-	fp: 0,
-	fn: 0,
-	tn: 0,
+  const rawConfusion = performance?.confusionMatrix || metrics?.confusionMatrix || latest?.confusionMatrix || {};
+  const confusion = {
+	tp: Number(rawConfusion.tp ?? rawConfusion.truePositive ?? 0),
+	fp: Number(rawConfusion.fp ?? rawConfusion.falsePositive ?? 0),
+	fn: Number(rawConfusion.fn ?? rawConfusion.falseNegative ?? 0),
+	tn: Number(rawConfusion.tn ?? rawConfusion.trueNegative ?? 0),
   };
 
-  const riskDistRaw = modelAnalytics?.riskDistribution || latest?.riskDistribution || performance?.riskDistribution || [];
+  const riskDistRaw = latest?.riskDistribution || modelAnalytics?.latest?.riskDistribution || performance?.riskDistribution || [];
   const riskDistData = Array.isArray(riskDistRaw)
 	? riskDistRaw.map((item) => ({
 		band: item.band || item.label || item.name,
@@ -131,7 +137,7 @@ export default function ModelDataPage() {
 		<div>
 		  <h1 className="text-2xl font-bold text-slate-900">Model & Data Transparency</h1>
 		  <p className="mt-2 text-sm text-slate-600">
-			Inspect synthetic dataset coverage, fixed-weight risk scoring, proxy-label demonstration metrics, and responsible-use safeguards.
+			Inspect live database coverage, the fitted model, labeled-data evaluation, and responsible-use safeguards.
 		  </p>
 		</div>
 
@@ -149,7 +155,7 @@ export default function ModelDataPage() {
 		  <button
 			type="button"
 			onClick={handleRunModel}
-			disabled={running}
+			disabled={running || (dataStatus !== null && Number(datasetOverview.customers || 0) === 0)}
 			className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 disabled:opacity-60 transition shadow-sm"
 		  >
 			<Play className="w-4 h-4" />
@@ -157,6 +163,13 @@ export default function ModelDataPage() {
 		  </button>
 		</div>
 	  </div>
+
+	  {dataStatus && Number(datasetOverview.customers || 0) === 0 && (
+		<div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+		  No customer records are loaded, so the model cannot train. To try the demo pipeline, go to{' '}
+		  <Link to="/settings" className="font-semibold underline">Settings</Link> and choose <strong>Regenerate Data</strong>. That creates synthetic example records only; it does not provide real-world validation.
+		</div>
+	  )}
 
 	  {error && (
 		<div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between gap-3">
@@ -203,12 +216,12 @@ export default function ModelDataPage() {
 			  <h2 className="text-lg font-semibold text-slate-900 mb-6">Dataset Coverage</h2>
 			  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
 				{[
-				  { label: 'Customers', val: formatNumber(datasetOverview.customers ?? datasetOverview.customerCount ?? 0) },
-				  { label: 'Vehicles', val: formatNumber(datasetOverview.vehicles ?? datasetOverview.vehicleCount ?? 0) },
-				  { label: 'Service Orders', val: formatNumber(datasetOverview.serviceOrders ?? datasetOverview.serviceOrderCount ?? 0) },
-				  { label: 'Appointments', val: formatNumber(datasetOverview.appointments ?? datasetOverview.appointmentCount ?? 0) },
-				  { label: 'Campaigns', val: formatNumber(datasetOverview.campaigns ?? 0) },
-				  { label: 'Dealerships', val: Array.isArray(datasetOverview.dealerships) ? `${datasetOverview.dealerships.length} Stores` : formatNumber(datasetOverview.dealershipCount ?? 3) },
+				  { label: 'Customers', val: dataStatus ? formatNumber(datasetOverview.customers) : '—' },
+				  { label: 'Vehicles', val: dataStatus ? formatNumber(datasetOverview.vehicles) : '—' },
+				  { label: 'Service Orders', val: dataStatus ? formatNumber(datasetOverview.serviceOrders) : '—' },
+				  { label: 'Appointments', val: dataStatus ? formatNumber(datasetOverview.appointments) : '—' },
+				  { label: 'Campaigns', val: dataStatus ? formatNumber(datasetOverview.campaigns) : '—' },
+				  { label: 'Dealerships', val: dataStatus ? formatNumber(datasetOverview.dealerships) : '—' },
 				].map((item) => (
 				  <div key={item.label} className="rounded-lg bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 p-4">
 					<p className="text-xs font-medium text-slate-600 uppercase tracking-wide">{item.label}</p>
@@ -216,6 +229,9 @@ export default function ModelDataPage() {
 				  </div>
 				))}
 			  </div>
+			  <p className="mt-4 text-xs text-slate-600">
+				Data origin — production: {formatNumber(dataStatus?.dataOriginCounts?.production || 0)}, synthetic: {formatNumber(dataStatus?.dataOriginCounts?.synthetic || 0)}, unknown: {formatNumber(dataStatus?.dataOriginCounts?.unknown || 0)}. Labeled status records — production: {formatNumber(dataStatus?.labeledCustomerCounts?.production || 0)}, synthetic: {formatNumber(dataStatus?.labeledCustomerCounts?.synthetic || 0)}.
+			  </p>
 			</div>
 
 			<div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -225,19 +241,19 @@ export default function ModelDataPage() {
 				  <div>
 					<p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Coverage Period</p>
 					<p className="mt-2 text-base font-semibold text-slate-900">
-					  {datasetOverview.dateRange || (datasetOverview.startDate && datasetOverview.endDate ? `${formatDate(datasetOverview.startDate)} – ${formatDate(datasetOverview.endDate)}` : 'Last 24 Months')}
+					  {dataStatus?.latestModelRun?.runDate ? `Model data refreshed ${formatDate(dataStatus.latestModelRun.runDate)}` : 'No model run recorded yet'}
 					</p>
 				  </div>
 				  <div className="border-t border-gray-100 pt-3">
 					<p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Last Updated</p>
-					<p className="mt-2 text-sm text-slate-700">{formatDate(latest?.runAt || latest?.createdAt || new Date(), true)}</p>
+					<p className="mt-2 text-sm text-slate-700">{latest?.runDate ? formatDate(latest.runDate, true) : 'No model run recorded'}</p>
 				  </div>
 				</div>
 			  </div>
 
 			  <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
 				<h3 className="text-sm font-semibold text-slate-900 mb-4">Risk Band Distribution</h3>
-				{riskDistData.length > 0 ? (
+				{riskDistData.some((item) => item.count > 0) ? (
 				  <ResponsiveContainer width="100%" height={200}>
 					<BarChart data={riskDistData}>
 					  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -259,16 +275,18 @@ export default function ModelDataPage() {
 		{activeTab === 'performance' && (
 		  <div className="space-y-5">
 			<div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-			  <h2 className="text-lg font-semibold text-slate-900 mb-6">Proxy-Label Evaluation Metrics</h2>
-			  <p className="text-sm text-slate-600 mb-6">Risk-score predictions compared with heuristic labels derived from synthetic customer status. <strong>Not validated against real outcomes.</strong></p>
+			  <h2 className="text-lg font-semibold text-slate-900 mb-2">Held-Out Evaluation Metrics</h2>
+			  <p className="text-sm text-slate-600 mb-6">Model predictions on customer records excluded from fitting. Labels are Dormant/Churned versus Active/Recovered customer status; this is a status proxy, not a future retention outcome.</p>
+			  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-700">Training data source: {latest?.dataSource || 'No trained model'}</p>
+			  <p className="mb-4 text-xs text-slate-600">{latest ? `${formatNumber(latest.trainingRecords)} fit records · ${formatNumber(latest.testRecords)} held-out records · ${latest.labelDefinition}` : 'A model run and sufficient labeled records are required before evaluation metrics can be shown.'}</p>
 
 			  <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
 				{[
-				  { label: 'ROC-AUC', value: Number(metrics.rocAuc ?? metrics.auc ?? 0).toFixed(3), highlight: true, help: 'Ranking ability' },
-				  { label: 'Precision', value: formatMetricRatio(metrics.precision), help: 'Positive prediction accuracy' },
-				  { label: 'Recall', value: formatMetricRatio(metrics.recall), help: 'True positive detection rate' },
-				  { label: 'F1 Score', value: formatMetricRatio(metrics.f1 ?? metrics.f1Score), help: 'Balanced performance' },
-				  { label: 'Accuracy', value: formatMetricRatio(metrics.accuracy), help: 'Overall correctness' },
+				  { label: 'ROC-AUC', value: latest ? Number(metrics.rocAuc ?? metrics.auc ?? 0).toFixed(3) : '—', highlight: true, help: 'Ranking ability on held-out records' },
+				  { label: 'Precision', value: latest ? formatMetricRatio(metrics.precision) : '—', help: 'Positive prediction accuracy on held-out records' },
+				  { label: 'Recall', value: latest ? formatMetricRatio(metrics.recall) : '—', help: 'Positive labels detected in the holdout' },
+				  { label: 'F1 Score', value: latest ? formatMetricRatio(metrics.f1 ?? metrics.f1Score) : '—', help: 'Balanced holdout metric' },
+				  { label: 'Accuracy', value: latest ? formatMetricRatio(metrics.accuracy) : '—', help: 'Overall holdout correctness' },
 				].map((m) => (
 				  <div key={m.label} className={`rounded-xl border p-4 ${m.highlight ? 'bg-blue-50/70 border-blue-200' : 'bg-gray-50 border-gray-200'}`} title={m.help}>
 					<p className={`text-[11px] font-medium uppercase tracking-wide ${m.highlight ? 'text-blue-600' : 'text-slate-500'}`}>{m.label}</p>
@@ -285,14 +303,14 @@ export default function ModelDataPage() {
 				  <table className="w-full border-collapse text-xs">
 					<thead>
 					  <tr>
-						<th className="p-2 text-left text-slate-500 font-medium border border-gray-200 bg-gray-50">Proxy \ Predicted</th>
-						<th className="p-2 font-semibold text-slate-700 border border-gray-200 bg-gray-50">Defected</th>
-						<th className="p-2 font-semibold text-slate-700 border border-gray-200 bg-gray-50">Retained</th>
+						<th className="p-2 text-left text-slate-500 font-medium border border-gray-200 bg-gray-50">Status label \ Predicted</th>
+						<th className="p-2 font-semibold text-slate-700 border border-gray-200 bg-gray-50">Dormant/Churned</th>
+						<th className="p-2 font-semibold text-slate-700 border border-gray-200 bg-gray-50">Active/Recovered</th>
 					  </tr>
 					</thead>
 					<tbody>
 					  <tr>
-						<td className="p-2 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">Defected</td>
+						<td className="p-2 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">Dormant/Churned</td>
 						<td className="p-3 border border-gray-200 bg-green-50/70 text-center">
 						  <span className="block text-lg font-bold text-green-700 tabular-nums">{formatNumber(confusion.tp ?? confusion.truePositive ?? 0)}</span>
 						  <span className="text-[10px] text-green-800">TP</span>
@@ -303,7 +321,7 @@ export default function ModelDataPage() {
 						</td>
 					  </tr>
 					  <tr>
-						<td className="p-2 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">Retained</td>
+						<td className="p-2 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">Active/Recovered</td>
 						<td className="p-3 border border-gray-200 bg-amber-50/50 text-center">
 						  <span className="block text-lg font-bold text-amber-700 tabular-nums">{formatNumber(confusion.fp ?? confusion.falsePositive ?? 0)}</span>
 						  <span className="text-[10px] text-amber-800">FP</span>
@@ -347,57 +365,32 @@ export default function ModelDataPage() {
 		{activeTab === 'quality' && (
 		  <div className="space-y-5">
 			<div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-			  <h2 className="text-lg font-semibold text-slate-900 mb-6">Data Quality Assessment</h2>
-
-			  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
-				<div className="rounded-xl bg-green-50 border border-green-200 p-4">
-				  <div className="flex items-center gap-2 mb-2">
-					<CheckCircle2 className="w-4 h-4 text-green-600" />
-					<span className="text-sm font-semibold text-green-900">Data Completeness</span>
+			  <h2 className="text-lg font-semibold text-slate-900 mb-2">Data Quality Assessment</h2>
+			  <p className="text-sm text-slate-600 mb-6">Completeness is calculated from required fields in the current database; it is not a model-accuracy score.</p>
+			  <div className="space-y-4">
+				{(dataStatus?.qualityMetrics || []).map((metric) => (
+				  <div key={metric.name}>
+					<div className="mb-1 flex items-center justify-between">
+					  <span className="text-sm font-medium text-slate-800">{metric.name}</span>
+					  <span className="text-sm font-semibold text-slate-700">
+						{metric.percentage === null ? 'No records' : `${metric.percentage}% (${formatNumber(metric.complete)}/${formatNumber(metric.total)})`}
+					  </span>
+					</div>
+					<div className="h-2 overflow-hidden rounded bg-slate-100">
+					  <div className="h-full rounded bg-blue-600" style={{ width: `${metric.percentage ?? 0}%` }} />
+					</div>
 				  </div>
-				  <p className="text-2xl font-bold text-green-700">98.5%</p>
-				  <p className="text-xs text-green-700 mt-1">Records with required fields</p>
-				</div>
-
-				<div className="rounded-xl bg-amber-50 border border-amber-200 p-4">
-				  <div className="flex items-center gap-2 mb-2">
-					<AlertTriangle className="w-4 h-4 text-amber-600" />
-					<span className="text-sm font-semibold text-amber-900">Quality Issues</span>
-				  </div>
-				  <p className="text-2xl font-bold text-amber-700">3</p>
-				  <p className="text-xs text-amber-700 mt-1">Minor quality flags</p>
-				</div>
-
-				<div className="rounded-xl bg-blue-50 border border-blue-200 p-4">
-				  <div className="flex items-center gap-2 mb-2">
-					<TrendingUp className="w-4 h-4 text-blue-600" />
-					<span className="text-sm font-semibold text-blue-900">Usability Score</span>
-				  </div>
-				  <p className="text-2xl font-bold text-blue-700">97%</p>
-				  <p className="text-xs text-blue-700 mt-1">Suitable for risk scoring</p>
-				</div>
+				))}
 			  </div>
-
-			  <h3 className="text-sm font-semibold text-slate-900 mb-4">Data Quality Flags</h3>
+			  <h3 className="mt-8 mb-4 text-sm font-semibold text-slate-900">Observed data quality flags</h3>
 			  <div className="space-y-3">
-				{[
-				  { issue: 'Missing Warranty End Dates', count: 120, severity: 'low', impact: 'Low impact on risk scoring' },
-				  { issue: 'Incomplete Service History', count: 45, severity: 'medium', impact: 'Default to neutral service interval' },
-				  { issue: 'Duplicate Customer Records', count: 8, severity: 'low', impact: 'Deduplicated automatically' },
-				  { issue: 'Outlier Mileage Values', count: 22, severity: 'medium', impact: 'Capped at 99th percentile' },
-				].map((q, idx) => (
-				  <div key={idx} className="rounded-lg border border-gray-200 bg-white p-4">
-					<div className="flex items-start justify-between mb-2">
-					  <div className="flex-1">
-						<p className="font-medium text-slate-900">{q.issue}</p>
-						<p className="text-xs text-slate-600 mt-1">{q.impact}</p>
-					  </div>
-					  <div className="text-right">
-						<p className="text-lg font-bold text-slate-900">{q.count}</p>
-						<span className={`inline-block text-[10px] font-semibold px-2 py-1 rounded mt-1 ${q.severity === 'low' ? 'bg-green-100 text-green-700' : q.severity === 'medium' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
-						  {q.severity.toUpperCase()}
-						</span>
-					  </div>
+				{(latest?.dataQualityIssues || []).length === 0 ? (
+				  <p className="text-sm text-slate-600">No model-run quality findings are available. Run the model to inspect linked records.</p>
+				) : latest.dataQualityIssues.map((issue, idx) => (
+				  <div key={`${issue.type}-${idx}`} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+					<div className="flex items-start justify-between gap-3">
+					  <p className="text-sm text-slate-700">{issue.message}</p>
+					  <span className="shrink-0 text-sm font-semibold text-slate-900">{formatNumber(issue.count)}</span>
 					</div>
 				  </div>
 				))}

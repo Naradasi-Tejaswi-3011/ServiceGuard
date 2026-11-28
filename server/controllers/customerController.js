@@ -9,6 +9,7 @@ const Intervention = require('../models/Intervention');
 const Dealership = require('../models/Dealership');
 const AuditLog = require('../models/AuditLog');
 const riskEngine = require('../services/riskEngine');
+const logisticRiskTrainer = require('../services/logisticRiskTrainer');
 const revenueEngine = require('../services/revenueEngine');
 const recommendationEngine = require('../services/recommendationEngine');
 const outreachEngine = require('../services/outreachEngine');
@@ -23,12 +24,23 @@ const findCustomerByIdentifier = async (identifier) => {
 
 const buildCustomerFilter = (query) => {
   const filter = {};
-  if (query.dealershipId && query.dealershipId !== 'ALL') {
-    filter.dealershipId = query.dealershipId;
+  const dealershipId = query.dealershipId || query.dealership;
+  if (dealershipId && dealershipId !== 'ALL') {
+    filter.dealershipId = dealershipId;
   }
   if (query.riskBand && query.riskBand !== 'ALL') {
     filter.riskBand = query.riskBand;
   }
+  const revenueRange = {};
+  if (query.minRevenueAtRisk !== undefined && String(query.minRevenueAtRisk).trim() !== '') {
+    const minimum = Number(query.minRevenueAtRisk);
+    if (Number.isFinite(minimum)) revenueRange.$gte = minimum;
+  }
+  if (query.maxRevenueAtRisk !== undefined && String(query.maxRevenueAtRisk).trim() !== '') {
+    const maximum = Number(query.maxRevenueAtRisk);
+    if (Number.isFinite(maximum)) revenueRange.$lte = maximum;
+  }
+  if (Object.keys(revenueRange).length > 0) filter.revenueAtRisk = revenueRange;
   const segment = query.segment || query.customerSegment;
   if (segment && segment !== 'ALL') {
     filter.customerSegment = segment;
@@ -96,6 +108,8 @@ const getCustomers = async (req, res, next) => {
     const skip = (page - 1) * limit;
 
     const filter = buildCustomerFilter(req.query);
+    const summaryFilter = { ...filter };
+    delete summaryFilter.riskBand;
     const sortField = req.query.sortBy || 'riskScore';
     const sortDir = req.query.sortOrder === 'asc' ? 1 : -1;
     const allowedSorts = [
@@ -111,10 +125,92 @@ const getCustomers = async (req, res, next) => {
       customerId: 1,
     };
 
-    const [customers, total] = await Promise.all([
+    const [customers, total, summaryRows] = await Promise.all([
       Customer.find(filter).sort(sortObj).skip(skip).limit(limit).lean(),
       Customer.countDocuments(filter),
+      Customer.aggregate([
+        { $match: summaryFilter },
+        {
+          $lookup: {
+            from: Appointment.collection.name,
+            let: { customerId: '$customerId' },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $and: [
+                      { $eq: ['$customerId', '$$customerId'] },
+                      { $eq: ['$appointmentStatus', 'Booked'] },
+                      { $gte: ['$scheduledDate', new Date()] },
+                    ],
+                  },
+                },
+              },
+              { $limit: 1 },
+            ],
+            as: 'upcomingBookings',
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            immediateRisk: { $sum: { $cond: [{ $eq: ['$riskBand', 'High'] }, 1, 0] } },
+            preventable: { $sum: { $cond: [{ $eq: ['$riskBand', 'Medium'] }, 1, 0] } },
+            healthy: { $sum: { $cond: [{ $eq: ['$riskBand', 'Low'] }, 1, 0] } },
+            recovered: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      { $eq: ['$customerStatus', 'Recovered'] },
+                      { $gt: [{ $size: '$upcomingBookings' }, 0] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            immediateRiskRevenue: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$riskBand', 'High'] },
+                  { $ifNull: ['$revenueAtRisk', 0] },
+                  0,
+                ],
+              },
+            },
+            preventableRevenue: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$riskBand', 'Medium'] },
+                  { $ifNull: ['$revenueAtRisk', 0] },
+                  0,
+                ],
+              },
+            },
+            healthyRevenue: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$riskBand', 'Low'] },
+                  { $ifNull: ['$revenueAtRisk', 0] },
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
     ]);
+    const summary = summaryRows[0] || {
+      immediateRisk: 0,
+      preventable: 0,
+      healthy: 0,
+      recovered: 0,
+      immediateRiskRevenue: 0,
+      preventableRevenue: 0,
+      healthyRevenue: 0,
+    };
 
     const customerIds = customers.map((c) => c.customerId);
     const vehicles = await Vehicle.find({ customerId: { $in: customerIds } }).lean();
@@ -138,6 +234,15 @@ const getCustomers = async (req, res, next) => {
         page,
         limit,
         totalPages: Math.ceil(total / limit) || 1,
+      },
+      summary: {
+        immediateRisk: summary.immediateRisk,
+        preventable: summary.preventable,
+        healthy: summary.healthy,
+        recovered: summary.recovered,
+        immediateRiskRevenue: summary.immediateRiskRevenue,
+        preventableRevenue: summary.preventableRevenue,
+        healthyRevenue: summary.healthyRevenue,
       },
     });
   } catch (err) {
@@ -180,9 +285,10 @@ const getCustomer360 = async (req, res, next) => {
     }
 
     const customerObj = customer.toObject();
-    const [context, dealership] = await Promise.all([
+    const [context, dealership, modelArtifact] = await Promise.all([
       loadCustomerContext(customerObj.customerId),
       Dealership.findOne({ dealershipId: customerObj.dealershipId }).lean(),
+      logisticRiskTrainer.getLatestArtifact(customerObj.dataOrigin || 'unknown'),
     ]);
 
     const riskAnalysis = riskEngine.scoreCustomer(
@@ -190,7 +296,9 @@ const getCustomer360 = async (req, res, next) => {
       context.primaryVehicle,
       context.serviceOrders,
       context.appointments,
-      context.campaignResponses
+      context.campaignResponses,
+      new Date(),
+      modelArtifact
     );
 
     const customerForRev = { ...customerObj, riskScore: riskAnalysis.score };
@@ -248,13 +356,18 @@ const getRisk = async (req, res, next) => {
       });
     }
 
-    const context = await loadCustomerContext(customer.customerId);
+    const [context, modelArtifact] = await Promise.all([
+      loadCustomerContext(customer.customerId),
+      logisticRiskTrainer.getLatestArtifact(customer.dataOrigin || 'unknown'),
+    ]);
     const riskAnalysis = riskEngine.scoreCustomer(
       customer.toObject(),
       context.primaryVehicle,
       context.serviceOrders,
       context.appointments,
-      context.campaignResponses
+      context.campaignResponses,
+      new Date(),
+      modelArtifact
     );
 
     return res.status(200).json({

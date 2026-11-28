@@ -227,7 +227,8 @@ const scoreCustomer = (
   serviceOrders = [],
   appointments = [],
   campaignResponses = [],
-  referenceDate = new Date()
+  referenceDate = new Date(),
+  modelArtifact = null
 ) => {
   const raw = extractFeatures(
     customer,
@@ -238,13 +239,15 @@ const scoreCustomer = (
     referenceDate
   );
   const normalized = normalizeFeatures(raw);
+  const weights = modelArtifact?.coefficients || RISK_FEATURE_WEIGHTS;
+  const logitScale = modelArtifact ? 1 : LOGIT_SCALE;
 
   let rawLogit = 0;
-  const features = Object.keys(RISK_FEATURE_WEIGHTS).map((name) => {
-    const weight = RISK_FEATURE_WEIGHTS[name];
+  const features = Object.keys(weights).map((name) => {
+    const weight = weights[name];
     const value = raw[name];
     const normalizedValue = Number(normalized[name].toFixed(4));
-    const contribution = Number((weight * normalizedValue * LOGIT_SCALE).toFixed(4));
+    const contribution = Number((weight * normalizedValue * logitScale).toFixed(4));
     rawLogit += weight * normalizedValue;
 
     const absContrib = Math.abs(contribution);
@@ -263,11 +266,13 @@ const scoreCustomer = (
     };
   });
 
-  const z = INTERCEPT + LOGIT_SCALE * rawLogit;
+  const z = modelArtifact
+    ? Number(modelArtifact.intercept || 0) + rawLogit
+    : INTERCEPT + LOGIT_SCALE * rawLogit;
   let score = sigmoid(z);
   const overridesApplied = [];
 
-  if (raw.missedAppointments >= 3 || raw.noShowCount >= 3) {
+  if (!modelArtifact && (raw.missedAppointments >= 3 || raw.noShowCount >= 3)) {
     if (score < 0.78) {
       score = 0.82;
       overridesApplied.push(
@@ -276,7 +281,7 @@ const scoreCustomer = (
     }
   }
 
-  if (raw.daysSinceLastService >= 365 && raw.hasBookedAppointment === 0) {
+  if (!modelArtifact && raw.daysSinceLastService >= 365 && raw.hasBookedAppointment === 0) {
     if (score < 0.72) {
       score = 0.74;
       overridesApplied.push('Over 365 days since last service without booking: High risk floor');
@@ -284,6 +289,7 @@ const scoreCustomer = (
   }
 
   if (
+    !modelArtifact &&
     raw.hasBookedAppointment === 1 &&
     raw.daysSinceLastService < 120 &&
     raw.missedAppointments === 0
@@ -315,7 +321,8 @@ const scoreCustomer = (
     features,
     topDrivers,
     overridesApplied,
-    modelVersion: MODEL_VERSION,
+    modelVersion: modelArtifact?.modelVersion || MODEL_VERSION,
+    modelSource: modelArtifact?.dataSource || 'fixed_demo_weights',
   };
 };
 
@@ -387,6 +394,7 @@ module.exports = {
   normalize,
   classifyRiskBand,
   extractFeatures,
+  normalizeFeatures,
   scoreCustomer,
   batchScore,
 };

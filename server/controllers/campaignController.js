@@ -7,7 +7,35 @@ const Vehicle = require('../models/Vehicle');
 const Intervention = require('../models/Intervention');
 const AuditLog = require('../models/AuditLog');
 const recoverySimulator = require('../services/recoverySimulator');
-const { OFFER_COSTS } = require('../config/constants');
+const {
+  OFFER_COSTS,
+  CAMPAIGN_TYPES,
+  CHANNEL_TYPES,
+  RISK_BAND_VALUES,
+  CUSTOMER_SEGMENTS,
+} = require('../config/constants');
+
+const normalizeAll = (value) => {
+  if (value === undefined || value === null || value === '' || String(value).toLowerCase() === 'all') {
+    return 'ALL';
+  }
+  return String(value).trim();
+};
+
+const normalizeChannel = (value) => {
+  const normalized = String(value || '').trim();
+  const aliases = {
+    whatsapp: 'WhatsApp',
+    sms: 'SMS',
+    email: 'Email',
+    call: 'Phone Call',
+    'advisor call': 'Phone Call',
+  };
+  return aliases[normalized.toLowerCase()] || normalized;
+};
+
+const getTargetLimit = (value) =>
+  Math.min(500, Math.max(10, parseInt(value, 10) || 150));
 
 const findCampaignByIdentifier = async (identifier) => {
   let campaign = await Campaign.findOne({ campaignId: identifier });
@@ -57,10 +85,22 @@ const getCampaigns = async (req, res, next) => {
       Campaign.find(filter).sort({ sendDate: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
       Campaign.countDocuments(filter),
     ]);
+    const responseCounts = campaigns.length
+      ? await CampaignResponse.aggregate([
+          { $match: { campaignId: { $in: campaigns.map((campaign) => campaign.campaignId) }, replied: true } },
+          { $group: { _id: '$campaignId', count: { $sum: 1 } } },
+        ])
+      : [];
+    const responseCountByCampaign = new Map(
+      responseCounts.map(({ _id, count }) => [_id, count])
+    );
 
     return res.status(200).json({
       success: true,
-      data: campaigns,
+      data: campaigns.map((campaign) => ({
+        ...campaign,
+        responseCount: responseCountByCampaign.get(campaign.campaignId) || 0,
+      })),
       pagination: {
         total,
         page,
@@ -73,25 +113,107 @@ const getCampaigns = async (req, res, next) => {
   }
 };
 
+const previewCampaignAudience = async (req, res, next) => {
+  try {
+    const targetQuery = {};
+    const dealershipId = normalizeAll(req.query.dealershipId);
+    const targetRiskBand = normalizeAll(req.query.targetRiskBand || req.query.riskBand);
+    const targetSegment = normalizeAll(req.query.targetSegment || req.query.segment);
+    const targetLimit = getTargetLimit(req.query.limit);
+
+    if (dealershipId !== 'ALL') targetQuery.dealershipId = dealershipId;
+    if (targetRiskBand !== 'ALL') targetQuery.riskBand = targetRiskBand;
+    if (targetSegment !== 'ALL') targetQuery.customerSegment = targetSegment;
+
+    const eligibleQuery = {
+      ...targetQuery,
+      marketingConsent: true,
+      optOut: false,
+    };
+
+    const [totalInScope, eligible, consentExcluded, optOutExcluded] = await Promise.all([
+      Customer.countDocuments(targetQuery),
+      Customer.countDocuments(eligibleQuery),
+      Customer.countDocuments({ ...targetQuery, marketingConsent: { $ne: true } }),
+      Customer.countDocuments({
+        ...targetQuery,
+        marketingConsent: true,
+        optOut: { $ne: false },
+      }),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        totalInScope,
+        eligible,
+        selectedForSimulation: Math.min(eligible, targetLimit),
+        targetLimit,
+        consentExcluded,
+        optOutExcluded,
+        excludedCount: totalInScope - eligible,
+        filters: {
+          dealershipId,
+          targetRiskBand,
+          targetSegment,
+        },
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
 const createCampaign = async (req, res, next) => {
   try {
     const {
       name,
-      campaignType,
-      channel,
       offerType,
       sendDate,
       costPerContact,
-      dealershipId,
-      targetSegment,
-      targetRiskBand,
       status,
     } = req.body;
+    const campaignType = req.body.campaignType || req.body.type;
+    const channel = normalizeChannel(req.body.channel);
+    const targetCriteria = req.body.targetCriteria || {};
+    const dealershipId = normalizeAll(
+      req.body.dealershipId || req.body.dealership || targetCriteria.dealership
+    );
+    const targetSegment = normalizeAll(
+      req.body.targetSegment || req.body.segment || targetCriteria.segment
+    );
+    const targetRiskBand = normalizeAll(
+      req.body.targetRiskBand || req.body.riskBand || targetCriteria.riskBand
+    );
 
     if (!name || !campaignType || !channel || !offerType) {
       return res.status(400).json({
         success: false,
         message: 'name, campaignType, channel, and offerType are required.',
+      });
+    }
+    if (!CAMPAIGN_TYPES.includes(campaignType)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid campaignType. Choose one of: ${CAMPAIGN_TYPES.join(', ')}.`,
+      });
+    }
+    if (!CHANNEL_TYPES.includes(channel)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid channel. Choose one of: ${CHANNEL_TYPES.join(', ')}.`,
+      });
+    }
+    if (targetRiskBand !== 'ALL' && !RISK_BAND_VALUES.includes(targetRiskBand)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid targetRiskBand. Choose ALL or one of: ${RISK_BAND_VALUES.join(', ')}.`,
+      });
+    }
+    if (targetSegment !== 'ALL' && !CUSTOMER_SEGMENTS.includes(targetSegment)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid targetSegment. Choose ALL or one of: ${CUSTOMER_SEGMENTS.join(', ')}.`,
       });
     }
 
@@ -103,9 +225,9 @@ const createCampaign = async (req, res, next) => {
       offerType,
       sendDate: sendDate ? new Date(sendDate) : new Date(),
       costPerContact: Number(costPerContact ?? 120),
-      dealershipId: dealershipId || 'ALL',
-      targetSegment: targetSegment || 'ALL',
-      targetRiskBand: targetRiskBand || 'High',
+      dealershipId,
+      targetSegment,
+      targetRiskBand,
       status: status || 'Draft',
       createdBy: req.user?.email || 'system',
     });
@@ -159,7 +281,7 @@ const launchCampaign = async (req, res, next) => {
       });
     }
 
-    const maxTargets = Math.min(500, Math.max(10, parseInt(req.body.limit, 10) || 150));
+    const maxTargets = getTargetLimit(req.body.limit);
 
     const targetQuery = {
       marketingConsent: true,
@@ -175,17 +297,25 @@ const launchCampaign = async (req, res, next) => {
       targetQuery.riskBand = campaign.targetRiskBand;
     }
 
-    let targets = await Customer.find(targetQuery)
+    const targets = await Customer.find(targetQuery)
       .sort({ riskScore: -1 })
       .limit(maxTargets)
       .lean();
 
-    // Fallback to any consented customers if narrow segment filter has few matches
     if (targets.length === 0) {
-      targets = await Customer.find({ marketingConsent: true, optOut: false })
-        .sort({ riskScore: -1 })
-        .limit(50)
-        .lean();
+      return res.status(409).json({
+        success: false,
+        code: 'NO_ELIGIBLE_CUSTOMERS',
+        message:
+          'No eligible consented customers match the selected dealership, risk band, and segment. Adjust the filters and preview again; no campaign simulation was run.',
+        data: {
+          filters: {
+            dealershipId: campaign.dealershipId,
+            targetSegment: campaign.targetSegment,
+            targetRiskBand: campaign.targetRiskBand,
+          },
+        },
+      });
     }
 
     const customerIds = targets.map((t) => t.customerId);
@@ -494,6 +624,7 @@ const getCampaignResponses = async (req, res, next) => {
 
 module.exports = {
   getCampaigns,
+  previewCampaignAudience,
   createCampaign,
   getCampaign,
   launchCampaign,

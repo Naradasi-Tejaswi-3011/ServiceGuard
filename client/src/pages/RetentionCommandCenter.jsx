@@ -42,6 +42,14 @@ function getCustomerId(row) {
   return row?._id || row?.id || row?.customerId;
 }
 
+function getCustomerName(customer) {
+  return (
+    customer?.name ||
+    [customer?.firstName, customer?.lastName].filter(Boolean).join(' ') ||
+    'Customer'
+  );
+}
+
 function getVehicleLabel(row) {
   const v = row?.vehicle || row?.primaryVehicle;
   if (!v) return row?.vehicleName || '—';
@@ -319,7 +327,7 @@ export default function RetentionCommandCenter() {
           headers.join(','),
           ...selectedRows.map((row) =>
             [
-              `"${(row.name || '').replace(/"/g, '""')}"`,
+              `"${getCustomerName(row).replace(/"/g, '""')}"`,
               `"${getVehicleLabel(row).replace(/"/g, '""')}"`,
               `"${(row.dealership || '').replace(/"/g, '""')}"`,
               getRiskPercent(row),
@@ -382,7 +390,7 @@ export default function RetentionCommandCenter() {
       setOutreachMessages({
         whatsapp:
           messages.whatsapp ||
-          `Hi ${row.name || 'Customer'}, your ${vehicleName} is due for periodic maintenance at ${
+          `Hi ${getCustomerName(row)}, your ${vehicleName} is due for periodic maintenance at ${
             row.dealership || 'our dealership'
           }. We've reserved ${actionLabel} for your convenience. Reply YES to confirm a slot.`,
         sms:
@@ -398,7 +406,7 @@ export default function RetentionCommandCenter() {
                   `Priority Service Benefit for Your ${vehicleName}`,
                 body:
                   messages.email.body ||
-                  `Dear ${row.name || 'Valued Customer'},\n\nWe noticed your ${vehicleName} is ready for its next scheduled inspection. To ensure uninterrupted factory-grade care, we are offering ${actionLabel}.\n\nWarm regards,\n${
+                  `Dear ${getCustomerName(row)},\n\nWe noticed your ${vehicleName} is ready for its next scheduled inspection. To ensure uninterrupted factory-grade care, we are offering ${actionLabel}.\n\nWarm regards,\n${
                     row.dealership || 'Service Team'
                   }`,
               }
@@ -406,7 +414,7 @@ export default function RetentionCommandCenter() {
                 subject: `Priority Service Benefit for Your ${vehicleName}`,
                 body:
                   messages.email ||
-                  `Dear ${row.name || 'Valued Customer'},\n\nWe noticed your ${vehicleName} is ready for its next scheduled inspection. To ensure uninterrupted factory-grade care, we are offering ${actionLabel}.\n\nWarm regards,\n${
+                  `Dear ${getCustomerName(row)},\n\nWe noticed your ${vehicleName} is ready for its next scheduled inspection. To ensure uninterrupted factory-grade care, we are offering ${actionLabel}.\n\nWarm regards,\n${
                     row.dealership || 'Service Team'
                   }`,
               },
@@ -442,7 +450,7 @@ export default function RetentionCommandCenter() {
           message: allMessages[channel],
         });
       }
-      showSuccess(`Outreach draft approved for ${modalCustomer.name}`);
+      showSuccess(`Outreach draft approved for ${getCustomerName(modalCustomer)}`);
       await fetchCustomers();
     } catch (err) {
       showError(err?.response?.data?.message || err?.message || 'Failed to approve outreach');
@@ -477,7 +485,7 @@ export default function RetentionCommandCenter() {
           message: allMessages[channel],
         });
       }
-      showSuccess(`Simulated ${channel.toUpperCase()} outreach sent to ${modalCustomer.name}`);
+      showSuccess(`Simulated ${channel.toUpperCase()} outreach sent to ${getCustomerName(modalCustomer)}`);
       setModalCustomer(null);
       await fetchCustomers();
     } catch (err) {
@@ -578,8 +586,8 @@ export default function RetentionCommandCenter() {
           >
             <option value="">All Dealerships</option>
             {DEALERSHIPS.map((d) => (
-              <option key={d} value={d}>
-                {d}
+              <option key={d.id} value={d.id}>
+                {d.name}
               </option>
             ))}
           </select>
@@ -762,13 +770,13 @@ export default function RetentionCommandCenter() {
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleSelectRow(id)}
-                            aria-label={`Select ${row.name}`}
+                            aria-label={`Select ${getCustomerName(row)}`}
                             className="rounded border-gray-300 text-[#3b82f6] focus:ring-[#3b82f6]"
                           />
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="font-semibold text-slate-900 whitespace-nowrap">
-                            {row.name || 'Unnamed Owner'}
+                            {getCustomerName(row)}
                           </div>
                           <div className="text-[11px] text-slate-500">
                             {row.segment || row.upliftSegment || 'Standard'}
@@ -899,7 +907,7 @@ export default function RetentionCommandCenter() {
                   Approve & Simulate Retention Outreach
                 </h3>
                 <p className="text-xs text-slate-300">
-                  {modalCustomer.name} • {getVehicleLabel(modalCustomer)} •{' '}
+                  {getCustomerName(modalCustomer)} • {getVehicleLabel(modalCustomer)} •{' '}
                   {formatPercent(getRiskPercent(modalCustomer))} Risk
                 </p>
               </div>
@@ -923,7 +931,7 @@ export default function RetentionCommandCenter() {
                   onApprove={handleApproveOutreach}
                   onSend={handleSendOutreach}
                   loading={sendingOutreach}
-                  customerName={modalCustomer.name}
+                  customerName={getCustomerName(modalCustomer)}
                   consentStatus={modalCustomer.consent !== false}
                   status={getStatus(modalCustomer)}
                 />

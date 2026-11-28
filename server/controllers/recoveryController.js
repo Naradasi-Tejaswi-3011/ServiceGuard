@@ -26,11 +26,31 @@ const getSummary = async (req, res, next) => {
         },
       ]),
       Intervention.aggregate([
-        { $match: { ...filter, decisionStatus: 'Sent' } },
+        {
+          $match: {
+            ...filter,
+            decisionStatus: 'Sent',
+            controlAssignment: { $ne: 'Holdout Control' },
+          },
+        },
         {
           $group: {
             _id: null,
             sent: { $sum: 1 },
+            responded: {
+              $sum: {
+                $cond: [
+                  {
+                    $in: [
+                      '$outcomeStatus',
+                      ['Responded', 'Booked', 'Completed', 'No-show'],
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
             booked: { $sum: { $cond: ['$appointmentBooked', 1, 0] } },
             completed: { $sum: { $cond: ['$serviceCompleted', 1, 0] } },
             noShow: {
@@ -63,6 +83,7 @@ const getSummary = async (req, res, next) => {
 
     const s = sentAgg[0] || {
       sent: 0,
+      responded: 0,
       booked: 0,
       completed: 0,
       noShow: 0,
@@ -82,9 +103,11 @@ const getSummary = async (req, res, next) => {
         totalInterventions,
         byStatus,
         sent: s.sent,
+        responded: s.responded,
         booked: s.booked,
         completed: s.completed,
         noShow: s.noShow,
+        responseRate: s.sent > 0 ? Number(((s.responded / s.sent) * 100).toFixed(1)) : 0,
         bookingRate: s.sent > 0 ? Number(((s.booked / s.sent) * 100).toFixed(1)) : 0,
         completionRate: s.sent > 0 ? Number(((s.completed / s.sent) * 100).toFixed(1)) : 0,
         totalRevenueRecovered: Math.round(s.revenueRecovered),
@@ -241,11 +264,30 @@ const getStorePerformance = async (req, res, next) => {
         },
       ]),
       Intervention.aggregate([
-        { $match: { decisionStatus: 'Sent' } },
+        {
+          $match: {
+            decisionStatus: 'Sent',
+            controlAssignment: { $ne: 'Holdout Control' },
+          },
+        },
         {
           $group: {
             _id: '$dealershipId',
             sent: { $sum: 1 },
+            responded: {
+              $sum: {
+                $cond: [
+                  {
+                    $in: [
+                      '$outcomeStatus',
+                      ['Responded', 'Booked', 'Completed', 'No-show'],
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
             booked: { $sum: { $cond: ['$appointmentBooked', 1, 0] } },
             completed: { $sum: { $cond: ['$serviceCompleted', 1, 0] } },
             revenueRecovered: { $sum: '$revenueRecovered' },
@@ -278,11 +320,16 @@ const getStorePerformance = async (req, res, next) => {
         revenueAtRisk: Math.round(c.revenueAtRisk || 0),
         recoveredCustomers: c.recoveredCustomers || 0,
         interventionsSent: sent,
+        contacted: sent,
+        responseRate:
+          sent > 0 ? Number((((iv.responded || 0) / sent) * 100).toFixed(1)) : 0,
+        bookingRate: sent > 0 ? Number((((iv.booked || 0) / sent) * 100).toFixed(1)) : 0,
         appointmentsBooked: iv.booked || 0,
         servicesCompleted: completed,
         recoveryRate: sent > 0 ? Number(((completed / sent) * 100).toFixed(1)) : 0,
         revenueRecovered: recovered,
         offerCost: cost,
+        roi: cost > 0 ? Number((recovered / cost).toFixed(1)) : 0,
         netRecovery: recovered - cost,
       };
     });

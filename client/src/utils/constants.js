@@ -7,12 +7,13 @@ export const RISK_THRESHOLDS = {
 };
 
 export const CUSTOMER_SEGMENTS = [
+  'Price-Sensitive',
+  'Convenience Seeker',
+  'Premium Loyal',
+  'First-Time Buyer',
+  'Fleet & Commercial',
   'Warranty Expiring',
-  'Loyal Regular',
-  'Price Sensitive',
-  'High Value SUV',
-  'At-Risk Dormant',
-  'New Owner',
+  'Occasional Driver',
 ];
 
 export const UPLIFT_SEGMENTS = [
@@ -58,18 +59,19 @@ export const INTERVENTION_LABELS = INTERVENTION_TYPES.reduce((acc, item) => {
 }, {});
 
 export const CHANNELS = [
-  { value: 'whatsapp', label: 'WhatsApp' },
-  { value: 'sms', label: 'SMS' },
-  { value: 'email', label: 'Email' },
-  { value: 'call', label: 'Advisor Call' },
+  { value: 'WhatsApp', label: 'WhatsApp' },
+  { value: 'SMS', label: 'SMS' },
+  { value: 'Email', label: 'Email' },
+  { value: 'Phone Call', label: 'Advisor Call' },
 ];
 
 export const CAMPAIGN_TYPES = [
-  'Warranty Expiration Win-Back',
-  'Overdue Periodic Service',
-  'Dormant Owner Reactivation',
-  'AMC Renewal Drive',
-  'Seasonal AC & Battery Check',
+  'Preventive Retention',
+  'Win-Back',
+  'Warranty Expiry',
+  'No-Show Recovery',
+  'Seasonal Checkup',
+  'Post-Decline Follow-Up',
 ];
 
 export const OFFER_TYPES = [
@@ -81,9 +83,9 @@ export const OFFER_TYPES = [
 ];
 
 export const DEALERSHIPS = [
-  'Apex Motors — Mumbai',
-  'Crest Auto — Bengaluru',
-  'Horizon Motors — Delhi NCR',
+  { id: 'DLR-HYD-01', name: 'Apex Motors Hyderabad' },
+  { id: 'DLR-WGL-02', name: 'Apex Motors Warangal' },
+  { id: 'DLR-VJA-03', name: 'Apex Motors Vijayawada' },
 ];
 
 export const INTERVENTION_STATUSES = [

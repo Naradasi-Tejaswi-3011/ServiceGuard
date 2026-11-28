@@ -8,6 +8,7 @@ const router = express.Router();
 router.use(protect);
 
 router.get('/', campaignController.getCampaigns);
+router.get('/preview', campaignController.previewCampaignAudience);
 router.post(
   '/',
   requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER),

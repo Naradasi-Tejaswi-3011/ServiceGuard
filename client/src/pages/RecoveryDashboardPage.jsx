@@ -87,7 +87,7 @@ export default function RecoveryDashboardPage() {
           case 'dealership':
             return (s.dealership || s.storeName || s.name || '').toLowerCase();
           case 'contacted':
-            return Number(s.contacted ?? s.totalContacted ?? 0);
+            return Number(s.contacted ?? s.totalContacted ?? s.interventionsSent ?? 0);
           case 'responseRate':
             return normalizeRate(s.responseRate);
           case 'bookingRate':
@@ -95,7 +95,12 @@ export default function RecoveryDashboardPage() {
           case 'revenueRecovered':
             return Number(s.revenueRecovered ?? s.recoveredRevenue ?? 0);
           case 'roi':
-            return Number(s.roi ?? 0);
+            return Number(
+              s.roi ??
+                (Number(s.offerCost) > 0
+                  ? Number(s.revenueRecovered || 0) / Number(s.offerCost)
+                  : 0)
+            );
           default:
             return 0;
         }
@@ -131,12 +136,13 @@ export default function RecoveryDashboardPage() {
   }
 
   const kpis = summary?.kpis || summary || {};
-  const totalContacted = kpis.totalContacted ?? kpis.contacted ?? 0;
+  const totalContacted = kpis.totalContacted ?? kpis.contacted ?? kpis.sent ?? 0;
   const responseRate = normalizeRate(kpis.responseRate);
   const bookingRate = normalizeRate(kpis.bookingRate);
   const completionRate = normalizeRate(kpis.completionRate);
-  const revenueRecovered = kpis.revenueRecovered ?? kpis.totalRecovered ?? 0;
-  const campaignCost = kpis.campaignCost ?? kpis.totalCost ?? 0;
+  const revenueRecovered =
+    kpis.revenueRecovered ?? kpis.totalRecovered ?? kpis.totalRevenueRecovered ?? 0;
+  const campaignCost = kpis.campaignCost ?? kpis.totalCost ?? kpis.totalOfferCost ?? 0;
   const roi = kpis.roi ?? (campaignCost > 0 ? revenueRecovered / campaignCost : 0);
 
   const best = summary?.bestPerformers || summary?.highlights || {};
@@ -144,20 +150,24 @@ export default function RecoveryDashboardPage() {
     summary?.monthlyTrend || summary?.timeSeries || summary?.monthlyRecovery || [];
 
   const treatmentGroup = controlVsTreatment?.treatment || {};
-  const controlGroup = controlVsTreatment?.control || {};
+  const controlGroup = controlVsTreatment?.control || controlVsTreatment?.holdoutControl || {};
   const treatmentRate = normalizeRate(
-    treatmentGroup.bookingRate ?? treatmentGroup.conversionRate ?? controlVsTreatment?.treatmentRate
+    treatmentGroup.completionRate ?? treatmentGroup.bookingRate ?? treatmentGroup.conversionRate ?? controlVsTreatment?.treatmentRate
   );
   const controlRate = normalizeRate(
-    controlGroup.bookingRate ?? controlGroup.conversionRate ?? controlVsTreatment?.controlRate
+    controlGroup.completionRate ?? controlGroup.bookingRate ?? controlGroup.conversionRate ?? controlVsTreatment?.controlRate
   );
   const incrementalLift =
-    controlVsTreatment?.incrementalLift ?? Math.max(0, treatmentRate - controlRate);
+    controlVsTreatment?.incrementalLift ??
+    controlVsTreatment?.uplift?.incrementalLiftPercentagePoints ??
+    treatmentRate - controlRate;
   const incrementalRevenue =
     controlVsTreatment?.incrementalRevenue ??
+    controlVsTreatment?.uplift?.estimatedIncrementalTotalRevenue ??
     summary?.incrementalRevenue ??
     Math.round(revenueRecovered * 0.68);
-  const netIncrementalRecovery = Math.max(0, incrementalRevenue - campaignCost);
+  const netIncrementalRecovery =
+    controlVsTreatment?.uplift?.netIncrementalValue ?? incrementalRevenue - campaignCost;
 
   return (
     <div className="space-y-6">
@@ -504,19 +514,33 @@ export default function RecoveryDashboardPage() {
                       {store.dealership || store.storeName || store.name}
                     </td>
                     <td className="py-3 px-4 tabular-nums text-slate-700">
-                      {formatNumber(store.contacted ?? store.totalContacted ?? 0)}
+                      {formatNumber(store.contacted ?? store.totalContacted ?? store.interventionsSent ?? 0)}
                     </td>
                     <td className="py-3 px-4 tabular-nums text-slate-700">
                       {formatPercent(normalizeRate(store.responseRate))}
                     </td>
                     <td className="py-3 px-4 tabular-nums font-semibold text-[#3b82f6]">
-                      {formatPercent(normalizeRate(store.bookingRate))}
+                      {formatPercent(
+                        normalizeRate(
+                          store.bookingRate ??
+                            (Number(store.contacted ?? store.interventionsSent ?? 0) > 0
+                              ? (Number(store.appointmentsBooked ?? 0) /
+                                  Number(store.contacted ?? store.interventionsSent ?? 1)) *
+                                100
+                              : 0)
+                        )
+                      )}
                     </td>
                     <td className="py-3 px-4 tabular-nums font-semibold text-green-600">
                       {formatCurrency(store.revenueRecovered ?? store.recoveredRevenue ?? 0)}
                     </td>
                     <td className="py-3 px-4 tabular-nums font-semibold text-slate-900">
-                      {Number(store.roi || 0).toFixed(1)}x
+                      {Number(
+                        store.roi ??
+                          (Number(store.offerCost) > 0
+                            ? Number(store.revenueRecovered || 0) / Number(store.offerCost)
+                            : 0)
+                      ).toFixed(1)}x
                     </td>
                   </tr>
                 ))}

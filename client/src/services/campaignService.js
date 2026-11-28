@@ -11,6 +11,11 @@ const campaignService = {
     return unwrapResponse(response);
   },
 
+  async previewAudience(params = {}) {
+    const response = await api.get('/campaigns/preview', { params });
+    return unwrapResponse(response);
+  },
+
   async getCampaign(id) {
     const response = await api.get(`/campaigns/${id}`);
     return unwrapResponse(response);

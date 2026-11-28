@@ -54,7 +54,7 @@ const campaignSchema = new mongoose.Schema({
   },
   targetRiskBand: {
     type: String,
-    default: 'High',
+    default: 'ALL',
   },
   status: {
     type: String,

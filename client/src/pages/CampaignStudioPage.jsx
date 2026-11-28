@@ -15,7 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import campaignService from '../services/campaignService';
-import customerService from '../services/customerService';
 import { useToast } from '../context/ToastContext';
 import ConfirmDialog from '../components/ConfirmDialog';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -37,8 +36,34 @@ import {
   formatPercent,
 } from '../utils/formatters';
 
+const SIMULATION_TARGET_LIMIT = 150;
+
 function buildDefaultTemplate(offerType, campaignType) {
   return `Hi {{customerName}}, your {{vehicleModel}} is due for service (${campaignType}). As a valued owner, enjoy ${offerType} when you book with {{dealership}} before {{expiryDate}}. Reply YES to reserve a priority bay.`;
+}
+
+function getCampaignMetrics(campaign) {
+  const metrics = campaign.metrics || campaign;
+  const sent = Number(
+    metrics.sent ?? metrics.sentCount ?? metrics.targetCount ?? metrics.totalSent ?? metrics.totalTargeted ?? 0
+  );
+  const recovered = Number(metrics.revenueRecovered ?? metrics.recoveredRevenue ?? 0);
+  const totalCost = Number(metrics.totalCost ?? 0);
+
+  return {
+    sent,
+    deliveryRate: Number(
+      metrics.deliveryRate ?? (sent > 0 ? (Number(metrics.delivered || 0) / sent) * 100 : 0)
+    ),
+    responseRate: Number(
+      metrics.responseRate ?? (sent > 0 ? (Number(metrics.responseCount || 0) / sent) * 100 : 0)
+    ),
+    bookingRate: Number(
+      metrics.bookingRate ?? (sent > 0 ? (Number(metrics.booked || 0) / sent) * 100 : 0)
+    ),
+    recovered,
+    roi: Number(metrics.roi ?? (totalCost > 0 ? recovered / totalCost : 0)),
+  };
 }
 
 export default function CampaignStudioPage() {
@@ -48,7 +73,7 @@ export default function CampaignStudioPage() {
   const [form, setForm] = useState({
     name: 'Q4 Post-Warranty Win-Back Drive',
     type: CAMPAIGN_TYPES[0],
-    channel: 'whatsapp',
+    channel: 'WhatsApp',
     offerType: OFFER_TYPES[0],
     targetDealership: '',
     targetRiskBand: 'High',
@@ -60,8 +85,17 @@ export default function CampaignStudioPage() {
   const [messageEdited, setMessageEdited] = useState(false);
 
   // Reach estimation from live cohort count
-  const [estimatedReach, setEstimatedReach] = useState(0);
+  const [audiencePreview, setAudiencePreview] = useState({
+    totalInScope: 0,
+    eligible: 0,
+    selectedForSimulation: 0,
+    targetLimit: SIMULATION_TARGET_LIMIT,
+    consentExcluded: 0,
+    optOutExcluded: 0,
+  });
   const [estimatingReach, setEstimatingReach] = useState(false);
+  const [audiencePreviewError, setAudiencePreviewError] = useState(null);
+  const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
 
   // Campaigns list & sorting
   const [campaigns, setCampaigns] = useState([]);
@@ -104,22 +138,30 @@ export default function CampaignStudioPage() {
     async function estimateAudience() {
       setEstimatingReach(true);
       try {
-        const res = await customerService.getCustomers(
-          {
-            dealership: form.targetDealership,
-            riskBand: form.targetRiskBand,
-            segment: form.targetSegment,
-          },
-          1,
-          1
-        );
+        const res = await campaignService.previewAudience({
+          dealershipId: form.targetDealership || 'ALL',
+          targetRiskBand: form.targetRiskBand || 'ALL',
+          targetSegment: form.targetSegment || 'ALL',
+          limit: SIMULATION_TARGET_LIMIT,
+        });
         if (!cancelled) {
-          const total = res?.pagination?.total ?? res?.items?.length ?? 0;
-          setEstimatedReach(total);
+          setAudiencePreview({
+            totalInScope: Number(res?.data?.totalInScope ?? res?.totalInScope ?? 0),
+            eligible: Number(res?.data?.eligible ?? res?.eligible ?? 0),
+            selectedForSimulation: Number(
+              res?.data?.selectedForSimulation ?? res?.selectedForSimulation ?? 0
+            ),
+            targetLimit: Number(res?.data?.targetLimit ?? res?.targetLimit ?? SIMULATION_TARGET_LIMIT),
+            consentExcluded: Number(res?.data?.consentExcluded ?? res?.consentExcluded ?? 0),
+            optOutExcluded: Number(res?.data?.optOutExcluded ?? res?.optOutExcluded ?? 0),
+          });
+          setAudiencePreviewError(null);
         }
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          setEstimatedReach(0);
+          setAudiencePreviewError(
+            err?.response?.data?.message || err?.message || 'Unable to load audience preview.'
+          );
         }
       } finally {
         if (!cancelled) {
@@ -131,7 +173,7 @@ export default function CampaignStudioPage() {
     return () => {
       cancelled = true;
     };
-  }, [form.targetDealership, form.targetRiskBand, form.targetSegment]);
+  }, [form.targetDealership, form.targetRiskBand, form.targetSegment, previewRefreshKey]);
 
   const handleFieldChange = (field, value) => {
     setForm((prev) => {
@@ -148,7 +190,7 @@ export default function CampaignStudioPage() {
 
   // Projected economics
   const projections = useMemo(() => {
-    const reach = Number(estimatedReach) || 0;
+    const reach = Number(audiencePreview.selectedForSimulation) || 0;
     const unitCost = Number(form.costPerContact) || 0;
     const baseConversion =
       form.targetRiskBand === 'High'
@@ -158,7 +200,7 @@ export default function CampaignStudioPage() {
         : form.targetRiskBand === 'Low'
         ? 0.14
         : 0.23;
-    const channelMultiplier = form.channel === 'whatsapp' ? 1.15 : form.channel === 'call' ? 1.25 : 1.0;
+    const channelMultiplier = form.channel === 'WhatsApp' ? 1.15 : form.channel === 'Phone Call' ? 1.25 : 1.0;
     const expectedBookings = Math.round(reach * baseConversion * channelMultiplier);
     const avgRoTicket = 9800;
     const expectedRevenueRecovery = expectedBookings * avgRoTicket;
@@ -175,11 +217,21 @@ export default function CampaignStudioPage() {
       expectedBookings,
       expectedRevenueRecovery,
     };
-  }, [estimatedReach, form.costPerContact, form.targetRiskBand, form.channel, form.offerType]);
+  }, [audiencePreview.selectedForSimulation, form.costPerContact, form.targetRiskBand, form.channel, form.offerType]);
 
   const handleLaunch = async () => {
     if (!form.name.trim()) {
       showError('Please provide a campaign name.');
+      setLaunchConfirmOpen(false);
+      return;
+    }
+    if (audiencePreviewError) {
+      showError('Refresh the audience preview before launching.');
+      setLaunchConfirmOpen(false);
+      return;
+    }
+    if (audiencePreview.selectedForSimulation === 0) {
+      showError('No eligible customers match these filters. Adjust the dealership, risk band, or segment before launching.');
       setLaunchConfirmOpen(false);
       return;
     }
@@ -188,17 +240,12 @@ export default function CampaignStudioPage() {
     try {
       const created = await campaignService.createCampaign({
         name: form.name.trim(),
-        type: form.type,
+        campaignType: form.type,
         channel: form.channel,
         offerType: form.offerType,
-        targetCriteria: {
-          dealership: form.targetDealership || 'All',
-          riskBand: form.targetRiskBand || 'All',
-          segment: form.targetSegment || 'All',
-        },
-        dealership: form.targetDealership || undefined,
-        riskBand: form.targetRiskBand || undefined,
-        segment: form.targetSegment || undefined,
+        dealershipId: form.targetDealership || 'ALL',
+        targetRiskBand: form.targetRiskBand || 'ALL',
+        targetSegment: form.targetSegment || 'ALL',
         sendDate: form.sendDate,
         costPerContact: Number(form.costPerContact) || 0,
         messageTemplate: form.messageTemplate,
@@ -208,7 +255,9 @@ export default function CampaignStudioPage() {
 
       const createdId = created?._id || created?.id || created?.campaign?._id || created?.campaign?.id;
       if (createdId) {
-        await campaignService.launchCampaign(createdId);
+        await campaignService.launchCampaign(createdId, { limit: SIMULATION_TARGET_LIMIT });
+      } else {
+        throw new Error('Campaign was created but the server did not return its identifier.');
       }
 
       showSuccess(`Campaign "${form.name}" simulation completed. No messages were sent.`);
@@ -261,22 +310,22 @@ export default function CampaignStudioPage() {
     const dir = sortOrder === 'asc' ? 1 : -1;
     copy.sort((a, b) => {
       const getVal = (c) => {
-        const m = c.metrics || c;
+        const metrics = getCampaignMetrics(c);
         switch (sortField) {
           case 'name':
             return (c.name || '').toLowerCase();
           case 'sent':
-            return Number(m.sent ?? m.sentCount ?? m.targetCount ?? 0);
+            return metrics.sent;
           case 'deliveryRate':
-            return Number(m.deliveryRate ?? 0);
+            return metrics.deliveryRate;
           case 'responseRate':
-            return Number(m.responseRate ?? 0);
+            return metrics.responseRate;
           case 'bookingRate':
-            return Number(m.bookingRate ?? 0);
+            return metrics.bookingRate;
           case 'revenueRecovered':
-            return Number(m.revenueRecovered ?? m.recoveredRevenue ?? 0);
+            return metrics.recovered;
           case 'roi':
-            return Number(m.roi ?? 0);
+            return metrics.roi;
           default:
             return new Date(c.createdAt || c.sendDate || 0).getTime();
         }
@@ -390,8 +439,8 @@ export default function CampaignStudioPage() {
                 >
                   <option value="">All Dealerships</option>
                   {DEALERSHIPS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
+                    <option key={d.id} value={d.id}>
+                      {d.name}
                     </option>
                   ))}
                 </select>
@@ -475,7 +524,7 @@ export default function CampaignStudioPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Estimated Reach</span>
+                  <span>Eligible for Outreach</span>
                   <Users className="w-3.5 h-3.5 text-[#3b82f6]" />
                 </div>
                 <p className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
@@ -514,6 +563,65 @@ export default function CampaignStudioPage() {
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:grid-cols-4">
+              <div>
+                <p className="text-slate-500">In-scope customers</p>
+                <p className="mt-0.5 font-bold text-slate-900 tabular-nums">
+                  {formatNumber(audiencePreview.totalInScope)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Eligible & consented</p>
+                <p className="mt-0.5 font-bold text-green-700 tabular-nums">
+                  {formatNumber(audiencePreview.eligible)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Selected for simulation</p>
+                <p className="mt-0.5 font-bold text-blue-700 tabular-nums">
+                  {formatNumber(audiencePreview.selectedForSimulation)}
+                  <span className="ml-1 text-[10px] font-normal text-slate-500">
+                    (up to {formatNumber(audiencePreview.targetLimit)})
+                  </span>
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Excluded from outreach</p>
+                <p className="mt-0.5 font-bold text-amber-700 tabular-nums">
+                  {formatNumber(audiencePreview.consentExcluded + audiencePreview.optOutExcluded)}
+                </p>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Exclusions: {formatNumber(audiencePreview.consentExcluded)} without recorded marketing consent;{' '}
+              {formatNumber(audiencePreview.optOutExcluded)} opted out or missing opt-out status. Exclusion groups are non-overlapping.
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Filters: {form.targetDealership ? DEALERSHIPS.find((d) => d.id === form.targetDealership)?.name : 'All dealerships'}
+              {' • '} {form.targetRiskBand || 'All risk bands'}
+              {' • '} {form.targetSegment || 'All segments'}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Projected bookings and revenue are illustrative estimates based on fixed demo assumptions, not measured campaign results.
+            </p>
+            {audiencePreview.eligible === 0 && !estimatingReach && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                No eligible customers match these filters. Change the target filters before launching.
+              </div>
+            )}
+            {audiencePreviewError && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
+                <span>{audiencePreviewError}</span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewRefreshKey((key) => key + 1)}
+                  className="shrink-0 font-semibold underline"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-semibold text-slate-700">
@@ -542,7 +650,8 @@ export default function CampaignStudioPage() {
             <button
               type="button"
               onClick={() => setLaunchConfirmOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 shadow-sm shrink-0 transition-colors"
+              disabled={estimatingReach || Boolean(audiencePreviewError) || audiencePreview.selectedForSimulation === 0}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 shadow-sm shrink-0 transition-colors"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Run Campaign Simulation</span>
@@ -620,13 +729,8 @@ export default function CampaignStudioPage() {
               <tbody className="divide-y divide-gray-100">
                 {sortedCampaigns.map((camp) => {
                   const id = camp._id || camp.id;
-                  const m = camp.metrics || camp;
-                  const sent = m.sent ?? m.sentCount ?? m.targetCount ?? 0;
-                  const deliveryRate = m.deliveryRate ?? 0;
-                  const responseRate = m.responseRate ?? 0;
-                  const bookingRate = m.bookingRate ?? 0;
-                  const recovered = m.revenueRecovered ?? m.recoveredRevenue ?? 0;
-                  const roi = m.roi ?? 0;
+                  const { sent, deliveryRate, responseRate, bookingRate, recovered, roi } =
+                    getCampaignMetrics(camp);
                   const status = camp.status || 'Active';
                   const statusStyle =
                     COLORS_MAP.status[status] || 'bg-blue-50 text-blue-700 border-blue-200';
@@ -643,7 +747,7 @@ export default function CampaignStudioPage() {
                       <td className="py-3 px-4">
                         <p className="font-semibold text-slate-900">{camp.name}</p>
                         <p className="text-[11px] text-slate-500 capitalize">
-                          {camp.type} • {camp.channel} • {formatDate(camp.sendDate || camp.createdAt)}
+                          {camp.campaignType || camp.type} • {camp.channel} • {formatDate(camp.sendDate || camp.createdAt)}
                         </p>
                       </td>
                       <td className="py-3 px-4 tabular-nums font-medium text-slate-800">
@@ -785,9 +889,12 @@ export default function CampaignStudioPage() {
         title="Run Retention Campaign Simulation"
         message={`Confirm simulating "${form.name}" for ${formatNumber(
           projections.reach
-        )} customers via ${form.channel.toUpperCase()}? No messages will be sent.`}
+        )} customers via ${form.channel}? This is a simulation; no messages will be sent.`}
         details={[
           `Offer: ${form.offerType}`,
+          `Target: ${DEALERSHIPS.find((d) => d.id === form.targetDealership)?.name || 'All dealerships'} • ${form.targetRiskBand || 'All risk bands'} • ${form.targetSegment || 'All segments'}`,
+          `Audience: ${formatNumber(audiencePreview.selectedForSimulation)} selected from ${formatNumber(audiencePreview.eligible)} eligible customers (maximum ${formatNumber(audiencePreview.targetLimit)})`,
+          `Excluded: ${formatNumber(audiencePreview.consentExcluded)} without recorded consent; ${formatNumber(audiencePreview.optOutExcluded)} opted out or missing opt-out status`,
           `Estimated Total Cost: ${formatCurrency(projections.estimatedCost)}`,
           `Projected Recovery: ${formatCompactCurrency(projections.expectedRevenueRecovery)}`,
         ]}

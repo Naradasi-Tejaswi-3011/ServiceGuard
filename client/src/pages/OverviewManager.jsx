@@ -55,9 +55,9 @@ export default function OverviewManager() {
 		<div className="bg-red-50 rounded-xl border-2 border-red-200 p-6 shadow-sm hover:shadow-md transition-shadow ring-4 ring-red-100/50">
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
-			  <h3 title="Customers in the current high- and medium-risk retention cohort." className="text-sm font-semibold text-slate-600 mb-2">⚠️ URGENT: Customers at Risk</h3>
+			  <h3 title="Customers in the current model-scored high- and medium-risk cohort." className="text-sm font-semibold text-slate-600 mb-2">Model-flagged customers</h3>
 			  <div className="text-4xl font-bold text-red-600">{formatNumber(atRiskCustomers)}</div>
-			  <p className="text-xs text-slate-600 mt-2">{highRiskCount} high priority</p>
+			  <p className="text-xs text-slate-600 mt-2">{highRiskCount} high score · not verified churn</p>
 			</div>
 			<TrendingDown className="w-8 h-8 text-red-400" />
 		  </div>
@@ -81,7 +81,7 @@ export default function OverviewManager() {
 		<div className="bg-green-50 rounded-xl border-2 border-green-200 p-6 shadow-sm hover:shadow-md transition-shadow">
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
-			  <h3 title="Service revenue attributed to recorded outcomes; attribution does not establish that outreach caused the return." className="text-sm font-semibold text-slate-600 mb-2">✅ Estimated Service Revenue Attributed</h3>
+			  <h3 title="Revenue attributed to recorded prototype outcomes; this is simulated and does not establish that outreach caused a return." className="text-sm font-semibold text-slate-600 mb-2">Simulated service revenue attributed</h3>
 			  <div className="text-4xl font-bold text-green-600">
 				{formatCompactCurrency(revenueRecovered)}
 			  </div>

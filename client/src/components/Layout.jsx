@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Menu } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
-import ResponsibleAIBadge from './ResponsibleAIBadge';
 
 const PAGE_TITLES = [
   ['/retention', 'Retention Command Center'],
@@ -48,7 +47,6 @@ export default function Layout({ children }) {
               <span className="sg-topbar__state-dot" aria-hidden="true" />
               Service workspace
             </span>
-            <ResponsibleAIBadge className="hidden sm:inline-flex" />
           </div>
         </header>
 

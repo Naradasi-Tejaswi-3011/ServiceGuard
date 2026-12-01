@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const Campaign = require('../models/Campaign');
 const CampaignResponse = require('../models/CampaignResponse');
@@ -9,6 +8,7 @@ const Appointment = require('../models/Appointment');
 const Intervention = require('../models/Intervention');
 const AuditLog = require('../models/AuditLog');
 const recoverySimulator = require('../services/recoverySimulator');
+const { assignRandomizedControlGroup } = require('../services/randomizedAssignment');
 const { getSettingsConfig } = require('../services/settingsConfig');
 const {
   getAssignedDealershipId,
@@ -43,14 +43,6 @@ const normalizeChannel = (value) => {
 
 const getTargetLimit = (value) =>
   Math.min(500, Math.max(10, parseInt(value, 10) || 150));
-
-const getStablePercentile = (campaignId, customerId) => {
-  const hash = crypto
-    .createHash('sha256')
-    .update(`${campaignId}:${customerId}`)
-    .digest();
-  return (hash.readUInt32BE(0) / 0x100000000) * 100;
-};
 
 const getEligibleAudience = async (targetQuery, targetLimit) => {
   const customers = await Customer.find(targetQuery)
@@ -436,14 +428,19 @@ const launchCampaign = async (req, res, next) => {
     }
 
     const audience = await getEligibleAudience(targetQuery, maxTargets);
-    const targets = audience.selected;
+    const previouslyAssignedCustomers = new Set(
+      await CampaignResponse.distinct('customerId', { campaignId: campaign.campaignId })
+    );
+    const targets = audience.eligible
+      .filter((customer) => !previouslyAssignedCustomers.has(customer.customerId))
+      .slice(0, maxTargets);
 
     if (targets.length === 0) {
       return res.status(409).json({
         success: false,
         code: 'NO_ELIGIBLE_CUSTOMERS',
         message:
-          'No eligible consented customers match the selected dealership, risk band, and segment. Adjust the filters and preview again; no campaign simulation was run.',
+          'No new eligible consented customers match the selected dealership, risk band, and segment; all matching customers may already be assigned to this campaign. Adjust the filters or audience; no additional campaign simulation was run.',
         data: {
           filters: {
             dealershipId: campaign.dealershipId,
@@ -475,6 +472,10 @@ const launchCampaign = async (req, res, next) => {
     const responseDocs = [];
     const interventionDocs = [];
     const customerUpdates = [];
+    const controlIndexes = assignRandomizedControlGroup(
+      targets.length,
+      Number(campaign.controlPercentage ?? 10)
+    );
 
     let delivered = 0;
     let opened = 0;
@@ -487,9 +488,7 @@ const launchCampaign = async (req, res, next) => {
 
     targets.forEach((customer, idx) => {
       const vehicle = vehicleByCustomer.get(customer.customerId) || null;
-      const isControl =
-        getStablePercentile(campaign.campaignId, customer.customerId) <
-        Number(campaign.controlPercentage ?? 10);
+      const isControl = controlIndexes.has(idx);
       if (isControl) controlCount += 1;
       else treatmentCount += 1;
       const baselineProb = Math.max(0.06, Math.min(0.42, (1 - (customer.riskScore || 0.5)) * 0.45));
@@ -620,11 +619,13 @@ const launchCampaign = async (req, res, next) => {
       afterState: {
         status: campaign.status,
         targetedThisRun: totalTargeted,
+        controlAssignmentMethod: 'Cryptographic randomization with fixed-size control allocation',
+        outcomesSimulated: true,
         bookedThisRun: booked,
         completedThisRun: completed,
         revenueRecoveredThisRun: revenueRecovered,
       },
-      reason: 'Campaign launched and simulated across target cohort',
+      reason: 'Campaign cohort randomly assigned to treatment and holdout; outcomes simulated',
       ipAddress: req.ip || '',
     });
 

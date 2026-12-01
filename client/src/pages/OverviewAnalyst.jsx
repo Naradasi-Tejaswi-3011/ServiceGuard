@@ -114,7 +114,7 @@ export default function OverviewAnalyst() {
 			<h3 className="text-lg font-semibold text-slate-900">Model Performance</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			Evaluate how well our risk model and recommendations are performing. View model version, accuracy, feature importance.
+		  Inspect chronological holdout metrics for observed service-return outcomes. They are not validated production performance.
 		  </p>
 		  <button
 			onClick={() => navigate('/model')}
@@ -150,7 +150,7 @@ export default function OverviewAnalyst() {
 			<h3 className="text-lg font-semibold text-slate-900">Campaign ROI & Effectiveness</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			Measure intervention success rates. Compare offer types, channels, costs. Calculate ROI per campaign.
+		  Review simulated outcomes, assumed costs, and attributed value; these do not establish measured ROI or causal impact.
 		  </p>
 		  <button
 			onClick={() => navigate('/recovery')}

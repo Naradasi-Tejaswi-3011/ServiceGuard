@@ -927,9 +927,9 @@ export default function PitchDemoPage() {
           <li><strong>Retention Command Center:</strong> “ServiceGuard prioritizes customers using risk and probability-weighted revenue exposure.”</li>
           <li><strong>Customer 360:</strong> “The action comparison explains costs, assumptions, customer fit, and consent eligibility.”</li>
           <li><strong>Decision:</strong> “A manager reviews the recommendation; consent, opt-outs, bookings, and suppression rules gate simulated outreach.”</li>
-          <li><strong>Campaign Studio:</strong> “Preflight shows eligible audience, exclusions, deterministic treatment/control assignment, configured windows, and scenario economics.”</li>
+          <li><strong>Campaign Studio:</strong> “Preflight shows eligible audience and exclusions; launch randomly allocates treatment and holdout, while outcome and attribution reporting remain simulated.”</li>
           <li><strong>Recovery Dashboard:</strong> “The funnel reports simulated responses, bookings, completions, and attributed gross service revenue.”</li>
-          <li><strong>Model transparency:</strong> “The model page separates ranking, calibration diagnostics, threshold trade-offs, and the proxy-label limitation.”</li>
+          <li><strong>Model transparency:</strong> “The model predicts missed service returns from history, separates chronological holdout metrics from calibration diagnostics, and documents the estimated due-date assumptions.”</li>
           <li><strong>Close:</strong> “ServiceGuard helps dealerships decide which retention action to review and measure simulated outcomes; a controlled pilot is needed to validate incremental impact.”</li>
         </ol>
       </details>

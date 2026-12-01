@@ -53,7 +53,7 @@ export default function OverviewAdvisor() {
 			<div className="flex-1">
 			  <h3 className="text-sm font-semibold text-slate-600 mb-2">💬 Customers Needing Support</h3>
 			  <div className="text-4xl font-bold text-purple-600">{formatNumber(atRiskCustomers)}</div>
-			  <p className="text-xs text-slate-600 mt-2">At risk of not returning — reach out!</p>
+			  <p className="text-xs text-slate-600 mt-2">Model-flagged for review; verify history, consent, and context.</p>
 			</div>
 			<MessageSquare className="w-8 h-8 text-purple-400" />
 		  </div>

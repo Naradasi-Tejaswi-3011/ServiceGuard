@@ -161,16 +161,6 @@ export default function OverviewPage() {
 		</div>
 	  </div>
 
-	  {/* Info Box */}
-	  <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex gap-3">
-		<AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-		<div>
-		  <p className="text-sm font-semibold text-amber-900">📊 Prototype Demo Mode</p>
-		  <p className="text-xs text-amber-800 mt-1">
-			Using synthetic customer data. Campaigns are simulated (no real messages sent). Perfect for exploring the platform workflow and measuring revenue impact.
-		  </p>
-		</div>
-	  </div>
 	</div>
   );
 }

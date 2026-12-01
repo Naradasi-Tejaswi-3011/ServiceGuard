@@ -152,7 +152,7 @@ export default function OverviewAdmin() {
 			<h3 className="text-lg font-semibold text-slate-900">Analytics & Reports</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			View platform-wide analytics, audit logs, model performance, and ROI metrics across all dealerships.
+		  View platform analytics, recorded audit events, model diagnostics, and simulated recovery estimates.
 		  </p>
 		  <button
 			onClick={() => navigate('/recovery')}

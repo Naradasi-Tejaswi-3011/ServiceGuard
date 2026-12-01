@@ -790,7 +790,7 @@ export default function CampaignStudioPage() {
                 </p>
               </div>
               <div>
-                <p className="text-slate-500" title="Treatment customers receive the modeled intervention; control customers provide a non-contact comparison group. Assignment is deterministic, not randomized.">Treatment / control</p>
+                <p className="text-slate-500" title="At launch, eligible customers are randomly assigned to treatment or holdout in the configured fixed-size ratio. Campaign outcomes remain simulated.">Treatment / control</p>
                 <p className="mt-0.5 font-bold text-slate-900 tabular-nums">
                   {formatNumber(projections.treatmentCount)} / {formatNumber(projections.controlCount)}
                 </p>
@@ -852,8 +852,7 @@ export default function CampaignStudioPage() {
             </p>
             <p className="text-[11px] text-slate-500">
               Cost estimate includes treatment contact cost and modeled offer cost per treatment customer
-              ({formatCurrency(projections.offerUnitCost)}). Holdout assignment is a deterministic customer-ID hash,
-              not randomized; attribution windows are configuration metadata, not verified event-time attribution.
+              ({formatCurrency(projections.offerUnitCost)}). Launch uses a randomized fixed-size holdout; attribution windows are still configuration metadata, not verified event-time attribution, and campaign outcomes are simulated.
             </p>
             {audiencePreview.eligible === 0 && !estimatingReach && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -1048,7 +1047,7 @@ export default function CampaignStudioPage() {
                 <span className="uppercase">{selectedCampaign.channel}</span>
               </p>
               <p className="mt-1 text-[11px] text-amber-800">
-                Simulated outcomes · deterministic holdout assignment; no causal impact is established.
+                Simulated outcomes · randomized treatment/holdout allocation; no causal impact is established by simulated results.
               </p>
             </div>
             <button

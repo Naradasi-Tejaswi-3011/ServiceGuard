@@ -23,10 +23,12 @@
 
 ### What is not implemented or claimed
 
-- No live dealership DMS/CRM integration or real customer-data import.
-- No WhatsApp, SMS, or email delivery; campaign outcomes are simulations.
-- No validated causal uplift or evidence that model metrics predict results at real dealerships.
-- Demo scenarios and projections are illustrative, not measured business results.
+- No live dealership DMS/CRM/appointment integration or validated production data-import pipeline.
+- No WhatsApp, SMS, or email provider; campaign runs do not contact customers.
+- Recovery outcomes, campaign performance, and ROI are simulated or assumption-based.
+- Campaign launch now uses randomized treatment/holdout allocation, but simulated outcomes and attribution-window metadata do not establish causal impact.
+- Synthetic service-return labels and chronological holdout metrics do not demonstrate real-world model accuracy.
+- Production deployment requires verified dealership data, event-time integration, consent/legal and privacy review, model monitoring, and a controlled pilot.
 
 ### What the prototype demonstrates
 
@@ -107,7 +109,7 @@ Service revenue is leaking from automotive dealerships quietly:
 
 ```
 Customer & Vehicle Data
-  → Defection-Risk Scoring (model trained on synthetic status-proxy labels)
+  → Defection-Risk Scoring (90-day missed-service-return target; chronological holdout)
   → Revenue-at-Risk Estimation (probability × forecast revenue)
   → Next-Best-Action Recommendation (assumed recovery probability × revenue − cost)
   → Consent Checks and Human Approval
@@ -183,13 +185,13 @@ Dataset counts depend on the selected seed size and activity during the demo. Ch
 
 ## Risk Scoring Approach
 
-**Method:** L2-regularized logistic regression, fitted in Node.js by batch gradient descent. The `Run Risk Model` action fits coefficients from labeled records, evaluates a deterministic customer-level holdout, persists the fitted artifact, then uses that artifact for scores and risk-driver explanations.
+**Method:** L2-regularized logistic regression, fitted in Node.js by batch gradient descent. The `Run Risk Model` action builds customer snapshots as of an estimated service due date, fits coefficients, evaluates a later chronological holdout, persists the fitted artifact, then uses it for scores and risk-driver explanations.
 
-**Training labels:** Dormant/Churned are positive; Active/Recovered are negative; At Risk is excluded. Training requires at least 10 examples in each class. The holdout is stratified by label and split by customer ID so one customer's records cannot appear in both sets.
+**Training outcome:** From each anchor service through 90 days after the estimated due date, positive means no subsequent completed service and negative means a completed service in that interval. The due interval is the median of up to three prior observed service gaps, or 180 days when no prior gap exists. Only mature snapshots are eligible, and one latest mature snapshot per customer is retained. The model requires at least 10 examples of each outcome in the training period and at least 2 of each in the later holdout. Snapshots exclude future service orders, satisfaction ratings, and lifetime spend.
 
-**Important limitation:** Seeded records and their statuses are synthetic. Metrics from them validate that the training pipeline runs; they do not establish real-world prediction quality. A production model requires representative, explicitly sourced dealership records and confirmed retention outcomes. The app does not connect to a DMS or import real dealer data yet. Existing records with unknown provenance are not used to train.
+**Important limitation:** Seeded records and outcomes are synthetic. Metrics from them exercise the training and evaluation pipeline; they do not establish real-world prediction quality. A production model requires representative dealership service histories, a validated due-date policy, and confirmed outcome timestamps. The app does not connect to a DMS or import real dealer data yet. Records with unknown provenance are not used to train.
 
-**Features:** Service recency and mileage, vehicle age, service visits, appointment misses, reminder response, warranty status, satisfaction, declined work, booking, consent, and related service-history signals.
+**Features:** Historical snapshots use service recency, vehicle age, service visits, warranty state, recorded satisfaction and declined-work signals, purchase tenure, service interval, lifetime service spend, and vehicle segment. Mileage-since-service, appointment, campaign, and consent signals are excluded from this trained artifact because the app does not preserve their historical as-of values. Revenue-at-risk capture is not calculated from the holdout because recoverable revenue is not an observed outcome.
 
 **Risk bands:** Low ≤ 39%, Medium 40–69%, High ≥ 70%. These are operational bands over the model score, not calibrated business probabilities.
 
@@ -248,27 +250,25 @@ The recovery simulator uses customer risk score, segment, channel preference, an
 - Service completion
 - Revenue attribution
 
-Outcomes are deterministic (seeded from customerId) with a small controlled random element so repeated demos show realistic variation.
+Outcomes are generated for demonstration and are not observed customer behavior. Deterministic assignment and configured attribution windows are not randomized treatment allocation or event-time attribution.
 
-> **Recovery outcomes are simulated for prototype demonstration. A controlled dealer pilot is required to validate causal impact.**
+> **Recovery outcomes and ROI are illustrative only. Do not interpret them as realized revenue or causal impact; a governed pilot with verified events and randomized assignment is required.**
 
 ---
 
 ## Responsible AI Safeguards
 
-| Safeguard | Implementation |
+| Safeguard | Current scope |
 |---|---|
-| Marketing consent | Checked before every outreach recommendation |
-| Opt-out suppression | Respected at model and UI layer |
-| Human approval | Required before an outreach outcome can be simulated |
-| Explainable risk | Feature contributions shown per customer |
-| No sensitive attributes | Religion, caste, gender, health data not used |
-| No discriminatory pricing | Offers based on segment behavior, not identity |
-| Audit trail | Every action logged with actor, timestamp, before/after state |
-| Data masking | Phone and email masked in UI |
-| Clear disclaimers | Synthetic data, simulated recovery, illustrative ROI |
+| Consent and opt-out checks | Prototype workflow checks stored consent and suppression fields; data source and legal basis still require dealership verification. |
+| Human review | Role-gated approval is implemented for simulated actions; no message is sent. |
+| Risk explanations | Feature contributions are shown from the current scoring artifact; stability and suitability need validation. |
+| Sensitive attributes | The scoring feature set does not intentionally include race, religion, caste, gender, or health attributes; this is not a fairness audit. |
+| Audit events | Selected model and outreach workflow actions are logged; this is not a certified or immutable compliance audit system. |
+| Data masking | Demo contact fields are masked; production privacy and access controls still require review. |
+| Disclosures | The app labels sample data, simulated outcomes, and unvalidated model metrics. |
 
-> **Human-in-the-loop. Consent-aware. Explainable. Audit-ready.**
+> These prototype controls do not establish legal compliance, fairness, security certification, or production readiness.
 
 ---
 
@@ -460,12 +460,12 @@ Base URL: `/api/v1`
 
 ## Limitations (Prototype)
 
-1. **Synthetic data:** All customer, vehicle, and service data is generated. Does not prove real-world predictive performance.
+1. **Synthetic data:** The included customer, vehicle, and service history is generated. The temporal service-return target exercises the training pipeline but does not prove real-world predictive performance.
 2. **Simulated recovery:** Campaign outcomes are simulated, not measured from real interventions.
 3. **No causal uplift:** Uplift segments are hypotheses, not validated with treatment/control experiments.
 4. **No LLM:** Outreach messages use deterministic templates (LLM available if API key provided).
 5. **No DMS integration:** In production, data would come from the dealer's DMS, CRM, and appointment system.
-6. **No production data integration:** The model can fit on labeled records in the database, but the included records are synthetic; real dealership data ingestion, outcome validation, calibration, and monitoring are still required.
+6. **No production data integration:** The model derives labels from service-order dates, but the included records are synthetic; authorized dealership data ingestion, validation of the estimated service-due policy, probability calibration, and monitoring are still required.
 
 ---
 

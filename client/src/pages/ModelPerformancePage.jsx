@@ -245,22 +245,22 @@ export default function ModelPerformancePage() {
 			  <div className="bg-green-50 border border-green-200 rounded-lg p-3">
 				<p className="text-green-700 font-semibold">							{latest ? formatNumber(confusion.tp) : '—'}</p>
 				<p className="text-green-600 text-[11px]">True Positives</p>
-				<p className="text-[10px] text-green-600 mt-1">Predicted and labeled Dormant/Churned</p>
+				<p className="text-[10px] text-green-600 mt-1">Predicted and labeled missed return</p>
 			  </div>
 			  <div className="bg-red-50 border border-red-200 rounded-lg p-3">
 				<p className="text-red-700 font-semibold">							{latest ? formatNumber(confusion.fp) : '—'}</p>
 				<p className="text-red-600 text-[11px]">False Positives</p>
-				<p className="text-[10px] text-red-600 mt-1">Predicted positive but labeled Active/Recovered</p>
+				<p className="text-[10px] text-red-600 mt-1">Predicted missed return but customer returned</p>
 			  </div>
 			  <div className="bg-red-50 border border-red-200 rounded-lg p-3">
 				<p className="text-red-700 font-semibold">							{latest ? formatNumber(confusion.fn) : '—'}</p>
 				<p className="text-red-600 text-[11px]">False Negatives</p>
-				<p className="text-[10px] text-red-600 mt-1">Labeled Dormant/Churned but predicted negative</p>
+				<p className="text-[10px] text-red-600 mt-1">Missed return but predicted low risk</p>
 			  </div>
 			  <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
 				<p className="text-blue-700 font-semibold">							{latest ? formatNumber(confusion.tn) : '—'}</p>
 				<p className="text-blue-600 text-[11px]">True Negatives</p>
-				<p className="text-[10px] text-blue-600 mt-1">Predicted and labeled Active/Recovered</p>
+				<p className="text-[10px] text-blue-600 mt-1">Predicted and labeled returned</p>
 			  </div>
 			</div>
 		  </div>
@@ -275,11 +275,11 @@ export default function ModelPerformancePage() {
 		  <div className="space-y-3 text-sm text-slate-700">
 			<div className="bg-green-50 border border-green-200 rounded-lg p-3">
 			  <p className="font-semibold text-green-900 mb-1">Holdout precision ({latest ? formatPercent(precision * 100) : '—'})</p>
-			  <p className="text-xs text-green-800">Share of positive status-proxy predictions that matched the held-out labels</p>
+			  <p className="text-xs text-green-800">Share of predicted missed returns that matched observed service history in the holdout</p>
 			</div>
 			<div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
 			  <p className="font-semibold text-amber-900 mb-1">🔍 Holdout recall ({latest ? formatPercent(recall * 100) : '—'})</p>
-			  <p className="text-xs text-amber-800">Share of positive status-proxy labels detected in the held-out set</p>
+			  <p className="text-xs text-amber-800">Share of missed-return outcomes detected in the later-period holdout</p>
 			</div>
 			<div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
 			  <p className="font-semibold text-blue-900 mb-1">💡 Recommendation</p>
@@ -363,7 +363,7 @@ export default function ModelPerformancePage() {
 	  <div className="bg-blue-50 border border-blue-200 rounded-xl p-5">
 		<p className="text-sm font-semibold text-blue-900 mb-2">📊 Technical Note</p>
 		<p className="text-xs text-blue-800">
-		  This is an L2-regularized logistic-regression model fitted by gradient descent, using labeled customer-status records and a held-out customer split. Positive labels are Dormant/Churned; negative labels are Active/Recovered; At Risk records are excluded. Data source: {latest?.dataSource || 'none'}. Synthetic data is useful only for demonstrating the pipeline; validating real retention requires representative dealership records and confirmed future outcomes.
+		  This is an L2-regularized logistic-regression model fitted by gradient descent. It predicts whether a customer has no completed return from an anchor visit through 90 days after an estimated due date; evaluation uses a later chronological holdout. Due dates use observed prior service gaps or a 180-day fallback. Data source: {latest?.dataSource || 'none'}. Synthetic or unverified records do not demonstrate real-world accuracy; a validated dealership pilot is still required.
 		</p>
 	  </div>
 	</div>

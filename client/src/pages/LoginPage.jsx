@@ -14,7 +14,6 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../context/ToastContext';
 import { DEMO_USERS } from '../utils/constants';
-import ResponsibleAIBadge from '../components/ResponsibleAIBadge';
 
 function getRoleRedirect(_role, fallbackFrom) {
   if (fallbackFrom && fallbackFrom !== '/login') return fallbackFrom;
@@ -134,7 +133,7 @@ export default function LoginPage() {
         </div>
 
         <div className="mt-10 pt-6 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-          <span>Human-in-the-loop • Consent-aware • Audit-ready</span>
+          <span>Human review controls • Consent checks • Actions logged</span>
           <span>Service Operations Workspace</span>
         </div>
       </div>
@@ -260,10 +259,6 @@ export default function LoginPage() {
               })}
             </div>
           </div>}
-
-          <div className="flex justify-center">
-            <ResponsibleAIBadge />
-          </div>
         </div>
       </div>
     </div>

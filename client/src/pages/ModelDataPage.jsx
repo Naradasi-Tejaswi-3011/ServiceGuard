@@ -32,54 +32,6 @@ import EmptyState from '../components/EmptyState';
 import { formatCurrency, formatDate, formatNumber, formatPercent } from '../utils/formatters';
 import { useAuth } from '../hooks/useAuth';
 
-const READINESS_SECTIONS = [
-  {
-    title: 'Data readiness',
-    items: [
-      'Dealer-approved anonymized historical data',
-      'Verified 90-day retention outcomes',
-      'Consent and channel-preference data',
-      'Appointment, cancellation, and no-show data',
-      'Campaign response data',
-      'Service revenue, margin, and offer-cost data',
-    ],
-  },
-  {
-    title: 'Model readiness',
-    items: [
-      'Representative training data',
-      'Time-based validation',
-      'Calibration and threshold tuning',
-      'Feature-drift monitoring',
-      'Ongoing performance monitoring',
-      'Model-version governance',
-    ],
-  },
-  {
-    title: 'Operational readiness',
-    items: [
-      'DMS integration',
-      'CRM integration',
-      'Appointment-system integration',
-      'Approved communication provider',
-      'Consent-management integration',
-      'Role-based approvals',
-      'Audit logging',
-      'Error handling and retries',
-    ],
-  },
-  {
-    title: 'Evaluation readiness',
-    items: [
-      'Randomized treatment/control pilot',
-      'Pre-registered success metrics',
-      'Incrementality measurement',
-      'Fairness and bias review',
-      'Privacy and security review',
-    ],
-  },
-];
-
 function formatMetricRatio(val) {
   const num = Number(val || 0);
   if (num > 1) return `${num.toFixed(1)}%`;
@@ -105,7 +57,6 @@ export default function ModelDataPage() {
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [riskThreshold, setRiskThreshold] = useState(70);
-  const [readinessChecks, setReadinessChecks] = useState({});
 
   const loadModelTransparency = useCallback(async () => {
 	setLoading(true);
@@ -204,11 +155,41 @@ export default function ModelDataPage() {
         count: Number(bin.count || 0),
       }))
     : [];
-  const readinessItemCount = READINESS_SECTIONS.reduce(
-    (total, section) => total + section.items.length,
-    0
-  );
-  const readinessCompleteCount = Object.values(readinessChecks).filter(Boolean).length;
+  const productionRecordCount = Number(dataStatus?.dataOriginCounts?.production || 0);
+  const syntheticRecordCount = Number(dataStatus?.dataOriginCounts?.synthetic || 0);
+  const unknownRecordCount = Number(dataStatus?.dataOriginCounts?.unknown || 0);
+  const pilotGates = [
+    {
+      area: 'DMS / CRM / appointment integration',
+      status: 'Not connected',
+      detail: 'Customer, repair-order, appointment, consent, and outcome events are not synchronized from dealership systems.',
+    },
+    {
+      area: 'Training-data provenance',
+      status: productionRecordCount > 0 ? 'Source needs verification' : 'No production-marked data',
+      detail: `${formatNumber(productionRecordCount)} production-marked · ${formatNumber(syntheticRecordCount)} synthetic · ${formatNumber(unknownRecordCount)} unknown-origin customer records. A source flag alone does not verify data quality or permission.`,
+    },
+    {
+      area: 'Future outcome validation',
+      status: latest?.dataSource === 'production' ? 'Not validated' : latest ? 'Synthetic demonstration' : 'No model run',
+      detail: latest?.evaluationNotes || 'The model derives mature outcomes from completed service orders and evaluates on a later chronological holdout. Real-world validation still requires dealership histories, verified event timestamps, and a validated service-due policy.',
+    },
+    {
+      area: 'Messaging and consent operations',
+      status: 'Not connected',
+      detail: 'No WhatsApp, SMS, or email provider or external consent-management system is configured. The app records simulations only.',
+    },
+    {
+      area: 'Causal campaign measurement',
+      status: 'Not established',
+      detail: 'Campaign launch now randomizes the treatment/holdout allocation, but outcomes remain simulated and attribution windows are not linked to verified event timestamps.',
+    },
+    {
+      area: 'Production monitoring and review',
+      status: 'Not implemented',
+      detail: 'Drift monitoring, model-performance alerting, fairness review, and legal/privacy approval require a governed pilot.',
+    },
+  ];
 
   const riskDistRaw = latest?.riskDistribution || modelAnalytics?.latest?.riskDistribution || performance?.riskDistribution || [];
   const riskDistData = Array.isArray(riskDistRaw)
@@ -381,7 +362,7 @@ export default function ModelDataPage() {
 			  <div className="mt-4 grid gap-4 text-xs leading-5 sm:grid-cols-2 lg:grid-cols-3">
 				<div>
 				  <p className="font-semibold text-slate-800">Purpose</p>
-				  <p className="text-slate-600">Intended target: estimate the likelihood of missing a dealership service visit within 90 days after service becomes due. Current status labels do not yet verify that future outcome.</p>
+				  <p className="text-slate-600">Estimate whether a customer will miss a dealership service visit by more than 90 days after an estimated due date, using their service history available at that date.</p>
 				</div>
 				<div>
 				  <p className="font-semibold text-slate-800">Output</p>
@@ -396,24 +377,19 @@ export default function ModelDataPage() {
 				  <p className="text-slate-600">Automated messaging without approval, credit or insurance eligibility, employment decisions, pricing decisions, or guaranteed recovery predictions.</p>
 				</div>
 				<div>
-				  <p className="font-semibold text-slate-800">Current label</p>
-				  <p className="text-slate-600">
-					{latest?.labelDefinition || 'Dormant/Churned versus Active/Recovered status proxy; At Risk is excluded.'}{' '}
-					{latest?.dataSource === 'synthetic'
-					  ? 'Synthetic status-proxy labels do not establish real-world predictive performance.'
-					  : 'Status-proxy labels do not establish future retention performance.'}
-				  </p>
+				  <p className="font-semibold text-slate-800">Training outcome</p>
+				  <p className="text-slate-600">{latest?.labelDefinition || 'A mature service-history cohort is required. Positive means no subsequent completed service from the anchor visit through 90 days after the estimated due date; negative means a completed service in that interval.'}</p>
 				</div>
 				<div>
 				  <p className="font-semibold text-slate-800">Validation status</p>
-				  <p className="text-slate-600">Temporal validation is planned, not implemented. It requires verified outcome timestamps and historical feature snapshots from a dealer pilot.</p>
+				  <p className="text-slate-600">Evaluation uses a later chronological holdout, with one latest mature snapshot per customer. Due dates are estimated from prior service gaps (180 days when no prior gap exists). Synthetic or unverified records cannot establish real-world accuracy.</p>
 				</div>
 			  </div>
 			</section>
 
 			<div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-			  <h2 className="text-lg font-semibold text-slate-900 mb-2">Discrimination · held-out evaluation</h2>
-			  <p className="text-sm text-slate-600 mb-6">Discrimination measures ranking and classification against held-out status-proxy labels. It does not show whether scores match future outcome probabilities.</p>
+			  <h2 className="text-lg font-semibold text-slate-900 mb-2">Discrimination · later-period holdout</h2>
+			  <p className="text-sm text-slate-600 mb-6">Metrics measure ranking and classification against observed service returns in the chronological holdout. They do not prove calibrated probabilities or real-world effectiveness.</p>
 			  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-700">Training data source: {latest?.dataSource || 'No trained model'}</p>
 			  <p className="mb-4 text-xs text-slate-600">{latest ? `${formatNumber(latest.trainingRecords)} fit records · ${formatNumber(latest.testRecords)} held-out records · ${latest.labelDefinition}` : 'A model run and sufficient labeled records are required before evaluation metrics can be shown.'}</p>
 
@@ -595,7 +571,7 @@ export default function ModelDataPage() {
 							labelFormatter={(value) => `Mean predicted: ${(Number(value) * 100).toFixed(1)}%`}
 						  />
 						  <Line type="linear" dataKey="ideal" name="Ideal calibration" stroke="#94a3b8" strokeDasharray="4 4" dot={false} />
-						  <Line type="monotone" dataKey="observed" name="Observed proxy-label rate" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
+						  <Line type="monotone" dataKey="observed" name="Observed missed-return rate" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
 						</LineChart>
 					  </ResponsiveContainer>
 					</div>
@@ -604,7 +580,7 @@ export default function ModelDataPage() {
 				  )}
 				</div>
 				<p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-				  Diagnostic only; no calibration method has been applied. Temporal validation requires verified outcome timestamps and historical feature snapshots. Scores are operational triage signals, not calibrated business probabilities.
+				  Calibration chart is diagnostic only; no calibration method has been applied. The model uses a chronological holdout built from service-order history, but scores are not calibrated business probabilities and production accuracy is not established.
 				</p>
 			  </section>
 			</div>
@@ -619,13 +595,13 @@ export default function ModelDataPage() {
 					<thead>
 					  <tr>
 						<th className="p-2 text-left text-slate-500 font-medium border border-gray-200 bg-gray-50">Status label \ Predicted</th>
-						<th className="p-2 font-semibold text-slate-700 border border-gray-200 bg-gray-50">Dormant/Churned</th>
-						<th className="p-2 font-semibold text-slate-700 border border-gray-200 bg-gray-50">Active/Recovered</th>
+						<th className="p-2 font-semibold text-slate-700 border border-gray-200 bg-gray-50">Missed return</th>
+						<th className="p-2 font-semibold text-slate-700 border border-gray-200 bg-gray-50">Returned</th>
 					  </tr>
 					</thead>
 					<tbody>
 					  <tr>
-						<td className="p-2 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">Dormant/Churned</td>
+						<td className="p-2 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">Missed return</td>
 						<td className="p-3 border border-gray-200 bg-green-50/70 text-center">
 						  <span className="block text-lg font-bold text-green-700 tabular-nums">{formatNumber(confusion.tp ?? confusion.truePositive ?? 0)}</span>
 						  <span className="text-[10px] text-green-800">TP</span>
@@ -636,7 +612,7 @@ export default function ModelDataPage() {
 						</td>
 					  </tr>
 					  <tr>
-						<td className="p-2 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">Active/Recovered</td>
+						<td className="p-2 text-left font-semibold text-slate-700 bg-gray-50 border border-gray-200">Returned</td>
 						<td className="p-3 border border-gray-200 bg-amber-50/50 text-center">
 						  <span className="block text-lg font-bold text-amber-700 tabular-nums">{formatNumber(confusion.fp ?? confusion.falsePositive ?? 0)}</span>
 						  <span className="text-[10px] text-amber-800">FP</span>
@@ -785,50 +761,29 @@ export default function ModelDataPage() {
 			  </div>
 			</div>
 
-			<section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+			<section className="rounded-xl border border-amber-200 bg-white p-6 shadow-sm">
 			  <div className="flex flex-wrap items-start justify-between gap-3">
 				<div>
-				  <h2 className="text-lg font-semibold text-slate-900">Production readiness checklist</h2>
+				  <h2 className="text-lg font-semibold text-slate-900">Pilot readiness: current blockers</h2>
 				  <p className="mt-1 text-xs leading-5 text-slate-600">
-					Track pilot prerequisites. Checkmarks are local to this screen and do not certify production readiness.
+					Capability-based status from this application and current data counts; this is not a deployment certification.
 				  </p>
 				</div>
-				<span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-				  {readinessCompleteCount} / {readinessItemCount} complete
+				<span className="rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-800">
+				  Not ready for live deployment
 				</span>
 			  </div>
-			  <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100">
-				<div
-				  className="h-full rounded-full bg-blue-600"
-				  style={{ width: `${(readinessCompleteCount / readinessItemCount) * 100}%` }}
-				/>
-			  </div>
-			  <div className="mt-5 grid gap-5 md:grid-cols-2">
-				{READINESS_SECTIONS.map((section) => (
-				  <fieldset key={section.title} className="rounded-lg border border-slate-200 p-4">
-					<legend className="px-1 text-sm font-semibold text-slate-900">{section.title}</legend>
-					<div className="mt-2 space-y-2">
-					  {section.items.map((item) => {
-						const id = `${section.title}:${item}`;
-						return (
-						  <label key={id} className="flex items-start gap-2 text-xs leading-5 text-slate-700">
-							<input
-							  type="checkbox"
-							  checked={Boolean(readinessChecks[id])}
-							  onChange={(event) =>
-								setReadinessChecks((current) => ({
-								  ...current,
-								  [id]: event.target.checked,
-								}))
-							  }
-							  className="mt-1 accent-blue-600"
-							/>
-							<span>{item}</span>
-						  </label>
-						);
-					  })}
+			  <div className="mt-5 grid gap-3 md:grid-cols-2">
+				{pilotGates.map((gate) => (
+				  <article key={gate.area} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+					<div className="flex flex-wrap items-center justify-between gap-2">
+					  <h3 className="text-sm font-semibold text-slate-900">{gate.area}</h3>
+					  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+						{gate.status}
+					  </span>
 					</div>
-				  </fieldset>
+					<p className="mt-2 text-xs leading-5 text-slate-600">{gate.detail}</p>
+				  </article>
 				))}
 			  </div>
 			</section>

@@ -2,17 +2,88 @@
 
 ## AI Revenue-at-Risk Retention & Recovery Decision Platform for Automotive Dealerships
 
-> **ServiceGuard is not just a churn predictor. It is a revenue-at-risk retention and recovery decision platform that helps dealerships decide who to save, with which action, and measure the revenue recovered.**
+> **ServiceGuard is not just a churn predictor. It is a revenue-at-risk decision-support prototype that helps dealership teams prioritize customers, compare retention actions, and review simulated recovery outcomes.**
 
 **Team:** Code Trinity  
 **Hackathon Theme:** Data Analytics — Insights from Customer Data  
 **Problem Statement:** Churn & Win-Back Predictor for Service Customers
 
+## Hackathon Submission at a Glance
+
+**One-line pitch:** ServiceGuard helps dealership service teams identify customers at risk of not returning, estimate probability-weighted revenue exposure, compare cost-aware retention actions, enforce consent and approval safeguards, and review simulated recovery outcomes.
+
+**Prototype status:** A working MERN-stack decision-support prototype using generated dealership data. Outreach and recovery outcomes are simulated; no real messages are sent.
+
+### What is implemented
+
+- React + Vite frontend, Express REST API, MongoDB persistence, and JWT role-based access.
+- Logistic-regression risk scoring, revenue-at-risk estimation, and cost-aware action recommendations.
+- Customer review, consent/eligibility checks, advisor drafts, manager approval, campaign preflight, and audit history.
+- Campaign and recovery reporting, model transparency, and treatment-versus-holdout views for simulated outcomes.
+
+### What is not implemented or claimed
+
+- No live dealership DMS/CRM integration or real customer-data import.
+- No WhatsApp, SMS, or email delivery; campaign outcomes are simulations.
+- No validated causal uplift or evidence that model metrics predict results at real dealerships.
+- Demo scenarios and projections are illustrative, not measured business results.
+
+### What the prototype demonstrates
+
+| Claim | Status |
+|---|---|
+| An end-to-end retention decision workflow can be demonstrated | Implemented with generated data |
+| Risk can be translated into probability-weighted revenue exposure | Implemented as a prototype calculation |
+| Retention actions can be compared by expected value after cost | Implemented using prototype assumptions |
+| Consent, opt-out, eligibility, and human-approval checks can gate simulated outreach | Implemented |
+| The model's reported performance represents real dealership performance | Not established |
+| Campaign impact or incremental recovery is causally proven | Not established |
+| Real customer messages are delivered | Not implemented |
+| A live DMS/CRM integration exists | Not implemented |
+
+### Quick start: run the local demo
+
+**Prerequisites:** Node.js 18+ and a local MongoDB instance. Use a dedicated demo database, not production or a database containing records you need.
+
+From the repository root in PowerShell:
+
+```powershell
+npm run install:all
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Check that MONGODB_URI in .env points to your local demo database.
+npm run seed
+npm run dev
+```
+
+`npm run seed` creates the default demo dataset and evaluation accounts. If it finds existing customers, it skips instead of replacing them. Do not use `--force` unless the configured database is disposable; a forced seed clears and recreates operational sample records.
+
+Open **http://localhost:5173**. Sign in with the Service Manager evaluation account:
+
+```text
+Email: manager@serviceguard.ai
+Password: Demo@123
+```
+
+### Recommended five-minute demo route
+
+1. **Overview** — introduce the service-retention problem and the customer queue.
+2. **View Customers** — open the seeded high-risk demo customer and explain the risk drivers.
+3. **Customer 360** — show revenue-at-risk, action comparison, consent/eligibility checks, and human approval.
+4. **Campaign Studio** — review the audience and exclusions, then run a campaign simulation.
+5. **Recovery Analytics** — show funnel and holdout reporting; explicitly state that outcomes are simulated.
+6. **Model & Data** — close with model transparency, safeguards, and prototype limitations.
+
+Use the **Decision Scenarios** page only as an optional illustrative calculator; its example inputs are not live customer records. A one-minute recording can follow the same route: customer risk and recommendation (0:00–0:25), approval and campaign preflight (0:25–0:40), recovery and model limitations (0:40–1:00). Keep the simulation disclosure visible or state it aloud.
+
+### Submission-form summary
+
+> ServiceGuard is a MERN-stack decision-support prototype for automotive dealership service retention. It identifies customers at risk of not returning, estimates probability-weighted revenue exposure, ranks cost-aware retention actions, applies consent and human-approval safeguards, and tracks simulated outreach outcomes. It uses generated dealership data and does not send real messages or connect to a live DMS/CRM. Real-world model performance and causal impact have not been established.
+
 ---
 
 ## USP
 
-> Most tools predict who might leave. ServiceGuard decides who to save, with which action, and measures the revenue it recovers.
+> Most tools predict who might leave. ServiceGuard helps teams decide who to prioritize, compare retention actions, and review simulated recovery outcomes.
 
 ---
 
@@ -36,12 +107,12 @@ Service revenue is leaking from automotive dealerships quietly:
 
 ```
 Customer & Vehicle Data
-  → Defection-Risk Scoring (ML risk engine)
+  → Defection-Risk Scoring (model trained on synthetic status-proxy labels)
   → Revenue-at-Risk Estimation (probability × forecast revenue)
-  → Next-Best-Action Recommendation (highest expected value after cost)
-  → Personalized Outreach (consent-aware, human-approved)
-  → Recovery Tracking (booking + service completion)
-  → Revenue-Recovery Measurement (attributed + incremental)
+  → Next-Best-Action Recommendation (assumed recovery probability × revenue − cost)
+  → Consent Checks and Human Approval
+  → Simulated Outreach Outcomes (no messages sent)
+  → Recovery Attribution and Holdout Comparison (not causal proof)
 ```
 
 ---
@@ -50,11 +121,11 @@ Customer & Vehicle Data
 
 | Feature | Generic Churn Tools | ServiceGuard |
 |---|---|---|
-| Output | "Who might leave" | Who to save + which action + revenue recovered |
+| Output | "Who might leave" | Who to prioritize + which action to consider |
 | Revenue | Not shown | Probability-weighted exposure per customer |
 | Actions | Generic reminder | Ranked interventions by expected value after cost |
-| Targeting | All at-risk | Uplift-ready: Persuadables vs. Sure Things vs. Lost Causes |
-| Proof | Clicks & opens | Booking + completed service + attributed revenue |
+| Targeting | All at-risk | Rule-based retention hypotheses; uplift is not validated |
+| Proof | Clicks & opens | Simulated bookings, service outcomes, and revenue attribution |
 | Responsibility | None | Consent-aware, opt-out enforced, human-in-the-loop, audit trail |
 
 ---
@@ -94,17 +165,19 @@ Customer & Vehicle Data
 
 | Collection | Records (Demo) | Description |
 |---|---|---|
-| Dealerships | 3 | Apex Motors Hyderabad, Warangal, Vijayawada |
-| Users | 4 | Admin, Manager, Advisor, Analyst |
-| Customers | 1,000 | With risk scores, revenue-at-risk, recommendations |
-| Vehicles | 1,200 | Indian makes: Maruti, Hyundai, Tata, Mahindra, Toyota, etc. |
-| ServiceOrders | 6,000 | 24-month history |
-| Appointments | 3,000 | With no-show and cancellation flags |
-| Campaigns | 20 | With performance metrics |
-| CampaignResponses | 15,000 | Linked to customers and campaigns |
-| Interventions | 1,000+ | Ranked recommendations per customer |
-| ModelRuns | 1 | ROC-AUC, precision, recall, F1, confusion matrix |
-| AuditLogs | Rolling | Every action logged |
+| Dealerships | Varies | Generated dealership records |
+| Users | Varies | Evaluation accounts and any locally created accounts |
+| Customers | Varies | Generated customer profiles, scores, and recommendations |
+| Vehicles | Varies | Generated vehicle records |
+| ServiceOrders | Varies | Generated service history |
+| Appointments | Varies | Generated booking, cancellation, and no-show records |
+| Campaigns | Varies | Generated campaigns and locally simulated campaigns |
+| CampaignResponses | Varies | Generated and locally simulated response records |
+| Interventions | Varies | Generated recommendations and simulated actions |
+| ModelRuns | Varies | Runs created by evaluating the risk model |
+| AuditLogs | Varies | Recorded system and user actions |
+
+Dataset counts depend on the selected seed size and activity during the demo. Check the in-app **Settings → Dataset Status** page for current counts; do not treat them as fixed submission claims.
 
 ---
 
@@ -245,24 +318,18 @@ These are simulation controls: ServiceGuard does not send WhatsApp, SMS, or emai
 git clone <repo-url>
 cd ServiceGuard
 
-# 2. Install root dependencies
-npm install
+# 2. Install root, server, and client dependencies
+npm run install:all
 
-# 3. Set up environment
-cp .env.example server/.env
-# Edit server/.env if needed (defaults work for local MongoDB)
+# 3. Create a root .env only if one does not already exist
+# PowerShell: if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# macOS/Linux: test -f .env || cp .env.example .env
+# Configure MONGODB_URI for a dedicated local demo database.
 
-# 4. Install all dependencies
-cd server && npm install
-cd ../client && npm install
-cd ..
-
-# 5. Seed the database (Demo size: 1000 customers)
-cd server
+# 4. Seed sample data (skips if customers already exist)
 npm run seed
-cd ..
 
-# 6. Start the app (backend + frontend concurrently)
+# 5. Start API and frontend together
 npm run dev
 ```
 
@@ -289,18 +356,16 @@ Access**. A password is set at account creation and is not included in the user 
 ### Dataset Size Options
 
 ```bash
-# Demo (default) — 1,000 customers, fast for live demos
+# Demo (default) — recommended for live demos
 node seed/index.js --size=demo
 
-# Small — 5,000 customers
+# Larger sample sizes for local evaluation
 node seed/index.js --size=small
-
-# Medium — 10,000 customers
 node seed/index.js --size=medium
-
-# Large — 20,000 customers
 node seed/index.js --size=large
 ```
+
+These are generated sample datasets, and record counts vary by size. The seed command skips an already-populated customer database unless `--force` is provided; forced seeding replaces the sample operational records in the configured database.
 
 ---
 
@@ -381,13 +446,13 @@ described above.
 |---|---|
 | Auth | POST /login, administrator-only POST /register, GET /me, POST /logout |
 | Customers | GET /customers, GET /customers/:id/360, GET /customers/:id/risk, GET /customers/:id/recommendations |
-| Campaigns | GET /campaigns, POST /campaigns, POST /:id/launch, GET /:id/performance |
+| Campaigns | GET /campaigns, GET /campaigns/preview, POST /campaigns, POST /:id/launch, GET /:id/performance, GET /:id/responses |
 | Risk Model | POST /model/run, GET /model/latest, GET /model/performance |
 | Revenue | POST /revenue/calculate, GET /revenue/at-risk, GET /revenue/summary |
 | Recovery | GET /recovery/summary, GET /recovery/control-vs-treatment |
 | Analytics | GET /analytics/overview, GET /analytics/retention, GET /analytics/revenue |
 | Interventions | GET /interventions, POST /interventions/generate, POST /interventions/:id/draft, POST /:id/approve, /:id/send, /:id/suppress |
-| Data | POST /data/seed, POST /data/reset, GET /data/status |
+| Data | Admin-only POST /data/seed and /data/reset; authorized GET /data/status and /data/dictionary |
 
 Base URL: `/api/v1`
 

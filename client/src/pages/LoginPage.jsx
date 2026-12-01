@@ -99,36 +99,36 @@ export default function LoginPage() {
               Stop Silent Service Defection Before Margin Walks Out the Bay.
             </h1>
             <p className="mt-4 text-sm sm:text-base text-slate-300 leading-relaxed">
-              ServiceGuard scores vehicle-level defection risk across your DMS, quantifies
-              probability-weighted service revenue at risk in INR, and recommends uplift-tested
-              interventions with human-in-the-loop advisor approval.
+              ServiceGuard scores vehicle-level defection risk from the configured prototype
+              dataset, estimates probability-weighted service revenue exposure in INR, and
+              compares retention actions using planning assumptions with human review.
             </p>
           </div>
 
-          {/* Key Industry Stats */}
+          {/* Prototype capabilities */}
           <div className="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-xl">
             <div className="rounded-xl bg-slate-800/70 border border-slate-700 p-4">
-              <p className="text-2xl font-bold text-white tabular-nums">~70%</p>
+              <p className="text-sm font-bold text-white">Revenue Exposure</p>
               <p className="mt-1 text-xs font-medium text-slate-300">
-                Post-warranty service visits lost to external garages
+                Probability-weighted estimate, not confirmed loss
               </p>
-              <p className="mt-2 text-[10px] text-slate-400">Cox Automotive Study</p>
+              <p className="mt-2 text-[10px] text-slate-400">Customer-level decision support</p>
             </div>
 
             <div className="rounded-xl bg-slate-800/70 border border-slate-700 p-4">
-              <p className="text-2xl font-bold text-blue-400 tabular-nums">~48%</p>
+              <p className="text-sm font-bold text-blue-400">Cost-aware actions</p>
               <p className="mt-1 text-xs font-medium text-slate-300">
-                Dealership gross profit driven by Service & Parts
+                Compare assumed recovery value against offer cost
               </p>
-              <p className="mt-2 text-[10px] text-slate-400">NADA Financial Profile</p>
+              <p className="mt-2 text-[10px] text-slate-400">Planning estimates, not measured uplift</p>
             </div>
 
             <div className="rounded-xl bg-slate-800/70 border border-slate-700 p-4">
-              <p className="text-2xl font-bold text-green-400 tabular-nums">2.3x</p>
+              <p className="text-sm font-bold text-green-400">Human review</p>
               <p className="mt-1 text-xs font-medium text-slate-300">
-                Repurchase likelihood for retained service owners
+                Consent checks before simulated outreach
               </p>
-              <p className="mt-2 text-[10px] text-slate-400">Cox Automotive</p>
+              <p className="mt-2 text-[10px] text-slate-400">No real messages are sent</p>
             </div>
           </div>
         </div>

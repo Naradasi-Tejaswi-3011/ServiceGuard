@@ -125,8 +125,8 @@ export default function OverviewManager() {
 		  className="p-5 rounded-lg border-2 border-slate-200 hover:border-blue-400 hover:bg-blue-50 text-left transition-all"
 		>
 		  <div className="text-2xl mb-2">📢</div>
-		  <div className="font-semibold text-slate-900">Create Campaign</div>
-		  <div className="text-xs text-slate-500 mt-1">Launch bulk outreach</div>
+		  <div className="font-semibold text-slate-900">Configure Campaign</div>
+		  <div className="text-xs text-slate-500 mt-1">Preview eligibility and run a simulation</div>
 		</button>
 
 		<button
@@ -158,11 +158,11 @@ export default function OverviewManager() {
 		  </li>
 		  <li className="flex items-center gap-2">
 			<input type="checkbox" className="rounded" />
-			<span>Send personalized recovery offers</span>
+			<span>Review and simulate approved outreach</span>
 		  </li>
 		  <li className="flex items-center gap-2">
 			<input type="checkbox" className="rounded" />
-			<span>Check campaign responses</span>
+			<span>Review simulated campaign outcomes</span>
 		  </li>
 		  <li className="flex items-center gap-2">
 			<input type="checkbox" className="rounded" />

@@ -37,7 +37,7 @@ export default function OverviewPage() {
 		  Service Revenue Retention
 		</h1>
 		<p className="text-lg text-slate-600 max-w-2xl mx-auto">
-		  Identify customers at risk of not returning. Calculate the revenue exposure. Send personalized recovery offers. Measure what you save.
+		  Identify customers at risk of not returning, estimate revenue exposure, review retention actions, and inspect simulated recovery outcomes.
 		</p>
 	  </div>
 

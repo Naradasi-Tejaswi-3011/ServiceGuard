@@ -8,14 +8,104 @@ const Appointment = require('../models/Appointment');
 const CampaignResponse = require('../models/CampaignResponse');
 const Dealership = require('../models/Dealership');
 const AuditLog = require('../models/AuditLog');
+const { CHANNEL_TYPES, ROLES } = require('../config/constants');
 const recommendationEngine = require('../services/recommendationEngine');
 const outreachEngine = require('../services/outreachEngine');
 const recoverySimulator = require('../services/recoverySimulator');
+const { getSettingsConfig } = require('../services/settingsConfig');
+const { getDealershipScopeFilter } = require('../utils/dealershipScope');
 
-const findInterventionByIdentifier = async (identifier) => {
-  let intervention = await Intervention.findOne({ interventionId: identifier });
+const normalizeChannel = (channel) => {
+  const value = String(channel || '').trim().toLowerCase();
+  return CHANNEL_TYPES.find((item) => item.toLowerCase() === value) || null;
+};
+
+const normalizeMessages = (messages) => {
+  if (!messages || typeof messages !== 'object' || Array.isArray(messages)) return null;
+
+  const result = {};
+  for (const channel of ['whatsapp', 'sms']) {
+    if (typeof messages[channel] === 'string') {
+      result[channel] = messages[channel].trim();
+    }
+  }
+
+  const email = messages.email;
+  if (typeof email === 'string') {
+    result.email = { subject: '', body: email.trim() };
+  } else if (email && typeof email === 'object' && !Array.isArray(email)) {
+    result.email = {
+      subject: typeof email.subject === 'string' ? email.subject.trim() : '',
+      body: typeof email.body === 'string' ? email.body.trim() : '',
+    };
+  }
+
+  return result;
+};
+
+const hasMessageForChannel = (messages, channel) => {
+  if (channel === 'Email') {
+    return Boolean(messages?.email?.body);
+  }
+  return Boolean(messages?.[channel.toLowerCase()]);
+};
+
+const getOutreachEligibility = async (intervention) => {
+  const [customer, vehicle, upcomingBooking] = await Promise.all([
+    Customer.findOne({ customerId: intervention.customerId }).lean(),
+    Vehicle.findOne({ vehicleId: intervention.vehicleId }).lean(),
+    Appointment.exists({
+      customerId: intervention.customerId,
+      appointmentStatus: 'Booked',
+      scheduledDate: { $gte: new Date() },
+    }),
+  ]);
+
+  if (!customer) {
+    return { error: { status: 404, message: 'Associated customer not found.' } };
+  }
+  if (
+    customer.manualSuppression === true ||
+    customer.optOut !== false ||
+    customer.marketingConsent !== true
+  ) {
+    return {
+      error: {
+        status: 409,
+        message: 'Consent, opt-out, or manual suppression status blocks this outreach.',
+      },
+    };
+  }
+  if (upcomingBooking) {
+    return {
+      error: {
+        status: 409,
+        code: 'UPCOMING_BOOKING',
+        message: 'Customer already has a future booking; win-back outreach is suppressed.',
+      },
+    };
+  }
+  if (customer.upliftSegment === 'Negative-response risk') {
+    return {
+      error: {
+        status: 409,
+        code: 'NEGATIVE_RESPONSE_RISK',
+        message: 'Outreach is blocked for customers with negative-response risk.',
+      },
+    };
+  }
+
+  return { customer, vehicle };
+};
+
+const findInterventionByIdentifier = async (identifier, user) => {
+  const scopeFilter = getDealershipScopeFilter(user);
+  let intervention = await Intervention.findOne({
+    ...scopeFilter,
+    interventionId: identifier,
+  });
   if (!intervention && mongoose.Types.ObjectId.isValid(identifier)) {
-    intervention = await Intervention.findById(identifier);
+    intervention = await Intervention.findOne({ ...scopeFilter, _id: identifier });
   }
   return intervention;
 };
@@ -26,14 +116,24 @@ const generateRecommendations = async (req, res, next) => {
       customerId,
       dealershipId,
       riskBand,
+      interventionType,
       limit = 50,
     } = req.body || {};
 
-    const query = {};
+    if (
+      req.user?.role === ROLES.ADVISOR &&
+      (!customerId || !req.user?.dealershipId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Advisors need an assigned dealership and may generate one customer recommendation at a time.',
+      });
+    }
+
+    const query = getDealershipScopeFilter(req.user, dealershipId);
     if (customerId) {
       query.customerId = customerId;
     } else {
-      if (dealershipId && dealershipId !== 'ALL') query.dealershipId = dealershipId;
       if (riskBand && riskBand !== 'ALL') query.riskBand = riskBand;
       else query.riskBand = { $in: ['High', 'Medium'] };
     }
@@ -52,7 +152,7 @@ const generateRecommendations = async (req, res, next) => {
     }
 
     const cids = customers.map((c) => c.customerId);
-    const [vehicles, orders, appointments, responses, existingOpen] = await Promise.all([
+    const [vehicles, orders, appointments, responses, existingOpen, settings] = await Promise.all([
       Vehicle.find({ customerId: { $in: cids } }).lean(),
       ServiceOrder.find({ customerId: { $in: cids } }).lean(),
       Appointment.find({ customerId: { $in: cids } }).lean(),
@@ -63,6 +163,7 @@ const generateRecommendations = async (req, res, next) => {
       })
         .select('customerId')
         .lean(),
+      getSettingsConfig(),
     ]);
 
     const existingSet = new Set(existingOpen.map((i) => i.customerId));
@@ -98,10 +199,17 @@ const generateRecommendations = async (req, res, next) => {
         vehicle,
         ordersMap.get(customer.customerId) || [],
         aptsMap.get(customer.customerId) || [],
-        respMap.get(customer.customerId) || []
+        respMap.get(customer.customerId) || [],
+        null,
+        settings
       );
 
-      const top = evalResult.topRecommendation;
+      const top =
+        (interventionType &&
+          evalResult.rankedInterventions.find(
+            (item) => item.interventionType === interventionType
+          )) ||
+        evalResult.topRecommendation;
       if (!top) return;
 
       const decisionStatus = evalResult.suppressed
@@ -128,7 +236,7 @@ const generateRecommendations = async (req, res, next) => {
           ? `Suppressed: ${evalResult.suppressionReasons.join('; ')}`
           : top.recommendedReason,
         alternativeActions: evalResult.rankedInterventions.slice(1, 4),
-        controlAssignment: idx % 10 === 0 ? 'Holdout Control' : 'Treatment',
+        controlAssignment: 'Treatment',
         createdBy: req.user?.email || 'recommendation-engine',
       });
 
@@ -181,10 +289,7 @@ const getRecommendations = async (req, res, next) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const skip = (page - 1) * limit;
 
-    const filter = {};
-    if (req.query.dealershipId && req.query.dealershipId !== 'ALL') {
-      filter.dealershipId = req.query.dealershipId;
-    }
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
     if (req.query.decisionStatus && req.query.decisionStatus !== 'ALL') {
       filter.decisionStatus = req.query.decisionStatus;
     }
@@ -251,7 +356,7 @@ const getRecommendations = async (req, res, next) => {
 
 const getRecommendation = async (req, res, next) => {
   try {
-    const intervention = await findInterventionByIdentifier(req.params.id);
+    const intervention = await findInterventionByIdentifier(req.params.id, req.user);
     if (!intervention) {
       return res.status(404).json({
         success: false,
@@ -286,7 +391,7 @@ const getRecommendation = async (req, res, next) => {
 
 const approve = async (req, res, next) => {
   try {
-    const intervention = await findInterventionByIdentifier(req.params.id);
+    const intervention = await findInterventionByIdentifier(req.params.id, req.user);
     if (!intervention) {
       return res.status(404).json({
         success: false,
@@ -301,14 +406,60 @@ const approve = async (req, res, next) => {
       });
     }
 
+    if (['Sent', 'Rejected', 'Expired'].includes(intervention.decisionStatus)) {
+      return res.status(409).json({
+        success: false,
+        message: `Cannot approve an intervention with status "${intervention.decisionStatus}".`,
+      });
+    }
+
+    const eligibility = await getOutreachEligibility(intervention);
+    if (eligibility.error) {
+      return res.status(eligibility.error.status).json({
+        success: false,
+        ...(eligibility.error.code ? { code: eligibility.error.code } : {}),
+        message: eligibility.error.message,
+      });
+    }
+
+    const channel = normalizeChannel(
+      req.body.channel || intervention.outreachDraft?.channel || intervention.channel
+    );
+    if (!channel) {
+      return res.status(400).json({
+        success: false,
+        message: 'Select a valid outreach channel before approval.',
+      });
+    }
+
+    const messages = req.body.messages
+      ? normalizeMessages(req.body.messages)
+      : intervention.outreachDraft?.messages || null;
+    if (!messages || !hasMessageForChannel(messages, channel)) {
+      return res.status(400).json({
+        success: false,
+        message: 'A non-empty draft message for the selected channel is required before approval.',
+      });
+    }
+
     const beforeState = { decisionStatus: intervention.decisionStatus };
     intervention.decisionStatus = 'Approved';
     if (req.body.interventionType) {
       intervention.interventionType = req.body.interventionType;
     }
-    if (req.body.channel) {
-      intervention.channel = req.body.channel;
-    }
+    intervention.channel = channel;
+    intervention.outreachDraft = {
+      ...(intervention.outreachDraft || {}),
+      channel: channel.toLowerCase(),
+      messages,
+      preparedBy:
+        intervention.outreachDraft?.preparedBy ||
+        req.user?.email ||
+        'authorized-reviewer',
+      preparedAt: intervention.outreachDraft?.preparedAt || new Date(),
+      approvedBy: req.user?.email || 'authorized-reviewer',
+      approvedAt: new Date(),
+    };
     await intervention.save();
 
     await AuditLog.create({
@@ -319,8 +470,8 @@ const approve = async (req, res, next) => {
       entityType: 'Intervention',
       entityId: intervention.interventionId,
       beforeState,
-      afterState: { decisionStatus: 'Approved' },
-      reason: req.body.reason || 'Approved by service manager',
+      afterState: { decisionStatus: 'Approved', channel },
+      reason: req.body.reason || 'Approved by authorized reviewer',
       ipAddress: req.ip || '',
     });
 
@@ -334,9 +485,83 @@ const approve = async (req, res, next) => {
   }
 };
 
+const saveDraft = async (req, res, next) => {
+  try {
+    const intervention = await findInterventionByIdentifier(req.params.id, req.user);
+    if (!intervention) {
+      return res.status(404).json({
+        success: false,
+        message: 'Intervention not found.',
+      });
+    }
+
+    if (!['Recommended', 'Pending Approval'].includes(intervention.decisionStatus)) {
+      return res.status(409).json({
+        success: false,
+        message: `A draft cannot be submitted for an intervention with status "${intervention.decisionStatus}".`,
+      });
+    }
+
+    const channel = normalizeChannel(req.body.channel);
+    const messages = normalizeMessages(req.body.messages);
+    if (!channel || !messages || !hasMessageForChannel(messages, channel)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Select a valid channel and provide a non-empty draft message.',
+      });
+    }
+
+    const eligibility = await getOutreachEligibility(intervention);
+    if (eligibility.error) {
+      return res.status(eligibility.error.status).json({
+        success: false,
+        ...(eligibility.error.code ? { code: eligibility.error.code } : {}),
+        message: eligibility.error.message,
+      });
+    }
+
+    const beforeState = { decisionStatus: intervention.decisionStatus };
+    const preparedAt = new Date();
+    intervention.outreachDraft = {
+      channel: channel.toLowerCase(),
+      messages,
+      preparedBy: req.user?.email || 'advisor',
+      preparedAt,
+    };
+    intervention.channel = channel;
+    intervention.decisionStatus = 'Pending Approval';
+    await intervention.save();
+
+    await AuditLog.create({
+      logId: `LOG-${uuidv4().slice(0, 8).toUpperCase()}`,
+      actorId: req.user ? String(req.user._id) : 'system',
+      actorRole: req.user ? req.user.role : 'advisor',
+      action: 'INTERVENTION_DRAFT_SUBMITTED',
+      entityType: 'Intervention',
+      entityId: intervention.interventionId,
+      beforeState,
+      afterState: {
+        decisionStatus: intervention.decisionStatus,
+        channel,
+        preparedBy: intervention.outreachDraft.preparedBy,
+      },
+      reason: req.body.reason || 'Outreach draft submitted for human review',
+      ipAddress: req.ip || '',
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Outreach draft saved for Service Manager or Admin review.',
+      data: intervention,
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
 const send = async (req, res, next) => {
   try {
-    const intervention = await findInterventionByIdentifier(req.params.id);
+    const intervention = await findInterventionByIdentifier(req.params.id, req.user);
     if (!intervention) {
       return res.status(404).json({
         success: false,
@@ -350,25 +575,23 @@ const send = async (req, res, next) => {
         message: `Cannot send intervention with status "${intervention.decisionStatus}".`,
       });
     }
-
-    const [customer, vehicle] = await Promise.all([
-      Customer.findOne({ customerId: intervention.customerId }).lean(),
-      Vehicle.findOne({ vehicleId: intervention.vehicleId }).lean(),
-    ]);
-
-    if (!customer) {
-      return res.status(404).json({
+    if (intervention.decisionStatus !== 'Approved') {
+      return res.status(409).json({
         success: false,
-        message: 'Associated customer not found.',
+        code: 'APPROVAL_REQUIRED',
+        message: 'A manager must approve this intervention before simulated outreach can run.',
       });
     }
 
-    if (customer.optOut || customer.marketingConsent === false) {
-      return res.status(400).json({
+    const eligibility = await getOutreachEligibility(intervention);
+    if (eligibility.error) {
+      return res.status(eligibility.error.status).json({
         success: false,
-        message: 'Customer has opted out or lacks marketing consent.',
+        ...(eligibility.error.code ? { code: eligibility.error.code } : {}),
+        message: eligibility.error.message,
       });
     }
+    const { customer, vehicle } = eligibility;
 
     const outcome = await recoverySimulator.simulateOutcome(
       customer,
@@ -379,13 +602,13 @@ const send = async (req, res, next) => {
         actorId: req.user ? String(req.user._id) : 'system',
         actorRole: req.user ? req.user.role : 'service_manager',
         ipAddress: req.ip || '',
-        reason: req.body.reason || 'Manual intervention outreach triggered',
+        reason: req.body.reason || 'Simulated outreach outcome recorded by authorized reviewer',
       }
     );
 
     return res.status(200).json({
       success: true,
-      message: `Intervention sent (${outcome.outcomeStatus}).`,
+      message: `Simulated outreach outcome recorded (${outcome.outcomeStatus}).`,
       data: outcome,
     });
   } catch (err) {
@@ -395,7 +618,7 @@ const send = async (req, res, next) => {
 
 const suppress = async (req, res, next) => {
   try {
-    const intervention = await findInterventionByIdentifier(req.params.id);
+    const intervention = await findInterventionByIdentifier(req.params.id, req.user);
     if (!intervention) {
       return res.status(404).json({
         success: false,
@@ -437,6 +660,7 @@ module.exports = {
   getRecommendations,
   getRecommendation,
   approve,
+  saveDraft,
   send,
   suppress,
 };

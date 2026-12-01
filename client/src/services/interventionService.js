@@ -21,6 +21,11 @@ const interventionService = {
     return unwrapResponse(response);
   },
 
+  async saveDraft(id, payload = {}) {
+    const response = await api.post(`/interventions/${id}/draft`, payload);
+    return unwrapResponse(response);
+  },
+
   async send(id, payload = {}) {
     const response = await api.post(`/interventions/${id}/send`, payload);
     return unwrapResponse(response);

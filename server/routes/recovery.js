@@ -1,10 +1,14 @@
 const express = require('express');
 const recoveryController = require('../controllers/recoveryController');
-const { protect } = require('../middleware/auth');
+const { protect, requireRole } = require('../middleware/auth');
+const { ROLES } = require('../config/constants');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(
+  protect,
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ANALYST)
+);
 
 router.get('/summary', recoveryController.getSummary);
 router.get('/campaigns', recoveryController.getCampaigns);

@@ -5,11 +5,13 @@ const { ROLES } = require('../config/constants');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(
+  protect,
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ADVISOR)
+);
 
 router.post(
   '/generate',
-  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ANALYST),
   interventionController.generateRecommendations
 );
 router.get('/', interventionController.getRecommendations);
@@ -21,13 +23,18 @@ router.post(
   interventionController.approve
 );
 router.post(
-  '/:id/send',
+  '/:id/draft',
   requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ADVISOR),
+  interventionController.saveDraft
+);
+router.post(
+  '/:id/send',
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER),
   interventionController.send
 );
 router.post(
   '/:id/suppress',
-  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ADVISOR),
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER),
   interventionController.suppress
 );
 

@@ -184,7 +184,8 @@ const evaluateCustomer = (
   serviceOrders = [],
   appointments = [],
   campaignResponses = [],
-  revenueInfo = null
+  revenueInfo = null,
+  settings = {}
 ) => {
   const rev =
     revenueInfo || calculateRevenueAtRisk(customer, vehicle, serviceOrders);
@@ -237,9 +238,10 @@ const evaluateCustomer = (
   else riskModifier = 0.65;
 
   const vehicleSegment = vehicle?.vehicleSegment || 'Mid';
+  const offerCosts = settings.offerCosts || OFFER_COSTS;
 
   const evaluated = INTERVENTION_TYPES.map((interventionType) => {
-    const offerCost = OFFER_COSTS[interventionType] ?? 100;
+    const offerCost = offerCosts[interventionType] ?? OFFER_COSTS[interventionType] ?? 100;
     const channel = resolveChannel(interventionType, preferredChannel);
 
     const baseLift = INTERVENTION_BASE_UPLIFT[interventionType] || 0.1;

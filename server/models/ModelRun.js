@@ -30,6 +30,11 @@ const modelRunSchema = new mongoose.Schema({
   trainingMethod: { type: String, default: 'heuristic_proxy' },
   dataSource: { type: String, enum: ['synthetic', 'production', 'unknown'], default: 'unknown' },
   labelDefinition: { type: String, default: '' },
+  evaluationNotes: { type: String, default: '' },
+  evaluationThreshold: { type: Number, min: 0, max: 1, default: 0.7 },
+  businessMetrics: { type: mongoose.Schema.Types.Mixed, default: {} },
+  thresholdMetrics: { type: mongoose.Schema.Types.Mixed, default: [] },
+  calibrationMetrics: { type: mongoose.Schema.Types.Mixed, default: {} },
   classCounts: { type: mongoose.Schema.Types.Mixed, default: {} },
   modelArtifact: { type: mongoose.Schema.Types.Mixed, default: null },
   trainingRecords: {
@@ -45,6 +50,11 @@ const modelRunSchema = new mongoose.Schema({
   rocAuc: {
     type: Number,
     required: true,
+    min: 0,
+    max: 1,
+  },
+  prAuc: {
+    type: Number,
     min: 0,
     max: 1,
   },

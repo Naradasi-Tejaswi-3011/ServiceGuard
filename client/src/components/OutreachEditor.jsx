@@ -10,9 +10,13 @@ const CHANNEL_TABS = [
 export default function OutreachEditor({
   message = {},
   onEdit,
+  onSaveDraft,
   onApprove,
   onSend,
   loading = false,
+  canApprove = true,
+  canSaveDraft = false,
+  canSimulate = canApprove,
   activeChannel: controlledChannel,
   onChannelChange,
   customerName,
@@ -60,18 +64,9 @@ export default function OutreachEditor({
     });
   };
 
-  const handleApproveAndSend = async () => {
-    if (onApprove && onSend) {
-      await onApprove(activeChannel, message);
-      await onSend(activeChannel, message);
-    } else if (onSend) {
-      await onSend(activeChannel, message);
-    } else if (onApprove) {
-      await onApprove(activeChannel, message);
-    }
-  };
-
   const isSuppressed = consentStatus === false || status === 'Suppressed';
+  const isApproved = status === 'Approved';
+  const isSent = status === 'Sent';
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -82,7 +77,7 @@ export default function OutreachEditor({
             Outreach Message Preview{customerName ? ` — ${customerName}` : ''}
           </h4>
           <p className="text-xs text-slate-500">
-            Review and personalize this draft message before advisor approval.
+            Advisors can save a draft for review. A Service Manager or Admin must approve it before simulation.
           </p>
         </div>
 
@@ -94,11 +89,12 @@ export default function OutreachEditor({
                 key={id}
                 type="button"
                 onClick={() => setChannel(id)}
+                disabled={loading || (isApproved && !active)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                   active
                     ? 'bg-[#0f172a] text-white'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-gray-50'
-                }`}
+                } disabled:cursor-not-allowed disabled:opacity-50`}
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{label}</span>
@@ -113,7 +109,7 @@ export default function OutreachEditor({
         <div className="px-4 py-2.5 bg-red-50 border-b border-red-200 flex items-center gap-2 text-xs font-medium text-red-700">
           <ShieldAlert className="w-4 h-4 shrink-0" />
           <span>
-            Customer has active suppression / opt-out status. Proactive outreach dispatch is blocked by consent policy.
+            Eligibility checks block outreach. Review consent, suppression, booking, and response-risk status before proceeding.
           </span>
         </div>
       )}
@@ -127,7 +123,7 @@ export default function OutreachEditor({
               type="text"
               value={emailSubject}
               onChange={(e) => handleSubjectChange(e.target.value)}
-              disabled={loading || isSuppressed}
+              disabled={loading || isSuppressed || isApproved}
               placeholder="Enter email subject..."
               className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#3b82f6] focus:border-transparent disabled:bg-gray-100"
             />
@@ -147,7 +143,7 @@ export default function OutreachEditor({
             rows={activeChannel === 'email' ? 6 : 5}
             value={bodyValue}
             onChange={(e) => handleBodyChange(e.target.value)}
-            disabled={loading || isSuppressed}
+            disabled={loading || isSuppressed || isApproved}
             placeholder={`Compose ${activeChannel} retention outreach message...`}
             className="w-full px-3 py-2.5 text-sm text-slate-800 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#3b82f6] focus:border-transparent disabled:bg-gray-100 leading-relaxed"
           />
@@ -157,7 +153,7 @@ export default function OutreachEditor({
         <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
           <ShieldAlert className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-600" />
           <span>
-            Demo only: this action records a simulated send and recovery outcome. It does not contact the customer.
+            This action records an outreach scenario and estimated outcome only. It does not contact the customer.
           </span>
         </div>
       </div>
@@ -172,7 +168,18 @@ export default function OutreachEditor({
         </span>
 
         <div className="flex items-center gap-2">
-          {onApprove && (
+          {onSaveDraft && canSaveDraft && !isApproved && !isSent && (
+            <button
+              type="button"
+              onClick={() => onSaveDraft(activeChannel, message)}
+              disabled={loading || isSuppressed || !bodyValue.trim()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>Save Draft for Approval</span>
+            </button>
+          )}
+          {onApprove && canApprove && !isApproved && !isSent && (
             <button
               type="button"
               onClick={() => onApprove(activeChannel, message)}
@@ -184,15 +191,29 @@ export default function OutreachEditor({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={handleApproveAndSend}
-            disabled={loading || isSuppressed || !bodyValue.trim()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 disabled:opacity-50 shadow-sm transition-colors"
-          >
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            <span>Approve & Simulate Send</span>
-          </button>
+          {isApproved && onSend && canSimulate ? (
+            <button
+              type="button"
+              onClick={() => onSend(activeChannel, message)}
+              disabled={loading || isSuppressed || !bodyValue.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#3b82f6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:opacity-50"
+            >
+              {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              <span>Simulate Approved Outreach</span>
+            </button>
+          ) : isSent ? (
+            <span className="text-xs font-medium text-slate-600">
+              Simulated outreach already recorded.
+            </span>
+          ) : !canApprove && !isSuppressed ? (
+            <span className="text-xs font-medium text-amber-800">
+              Advisor role: Prepare only. A Service Manager or Admin must approve and record any simulation.
+            </span>
+          ) : isApproved && !canSimulate ? (
+            <span className="text-xs font-medium text-amber-800">
+              Only a Service Manager or Admin can record the simulated outcome.
+            </span>
+          ) : null}
         </div>
       </div>
     </div>

@@ -63,7 +63,12 @@ const buildSamples = ({ customers, vehicles, serviceOrders, appointments, campai
 	const normalized = riskEngine.normalizeFeatures(raw);
 	const features = Object.keys(riskEngine.FEATURE_WEIGHTS).map((name) => normalized[name]);
 	if (features.some((value) => !Number.isFinite(value))) return;
-	samples.push({ customerId: customer.customerId, label, features });
+	samples.push({
+	  customerId: customer.customerId,
+	  label,
+	  features,
+	  revenueAtRisk: Number(customer.revenueAtRisk || 0),
+	});
   });
 
   return samples;
@@ -140,7 +145,10 @@ const getLatestArtifact = async (dataSource) => {
   return latest?.modelArtifact || null;
 };
 
-const train = (dataset, { dataSource = 'unknown', createdBy = 'system' } = {}) => {
+const train = (
+  dataset,
+  { dataSource = 'unknown', createdBy = 'system', riskThreshold = 0.7 } = {}
+) => {
   const samples = buildSamples(dataset);
   const classes = {
 	positive: samples.filter((sample) => sample.label === 1).length,
@@ -168,6 +176,78 @@ const train = (dataset, { dataSource = 'unknown', createdBy = 'system' } = {}) =
   const rocAuc = modelEvaluator.calculateROCAUC(scores, actuals);
   const { precision, recall, f1Score, accuracy, confusionMatrix } =
 	modelEvaluator.calculatePrecisionRecallF1(scores, actuals, 0.5);
+  const evaluationThreshold = Math.max(0.5, Math.min(0.95, Number(riskThreshold) || 0.7));
+  const thresholdResult = modelEvaluator.calculatePrecisionRecallF1(
+    scores,
+    actuals,
+    evaluationThreshold
+  );
+  const totalPositiveExposure = testSamples.reduce(
+    (sum, sample) => sum + (sample.label === 1 ? sample.revenueAtRisk : 0),
+    0
+  );
+  const capturedPositiveExposure = testSamples.reduce(
+    (sum, sample, index) =>
+      sum +
+      (sample.label === 1 && scores[index] >= evaluationThreshold
+        ? sample.revenueAtRisk
+        : 0),
+    0
+  );
+  const thresholdMetrics = Array.from({ length: 46 }, (_, index) => {
+    const threshold = Number((0.5 + index / 100).toFixed(2));
+    const result = modelEvaluator.calculatePrecisionRecallF1(scores, actuals, threshold);
+    const matrix = result.confusionMatrix;
+    const negativeCount = matrix.trueNegative + matrix.falsePositive;
+    const capturedRevenueAtRisk = testSamples.reduce(
+      (sum, sample, sampleIndex) =>
+        sum +
+        (sample.label === 1 && scores[sampleIndex] >= threshold
+          ? sample.revenueAtRisk
+          : 0),
+      0
+    );
+    return {
+      threshold,
+      flaggedCount: matrix.truePositive + matrix.falsePositive,
+      precision: result.precision,
+      recall: result.recall,
+      falsePositiveRate:
+        negativeCount > 0
+          ? Number((matrix.falsePositive / negativeCount).toFixed(4))
+          : 0,
+      confusionMatrix: matrix,
+      capturedRevenueAtRiskAmount: Math.round(capturedRevenueAtRisk),
+      capturedRevenueAtRisk:
+        totalPositiveExposure > 0
+          ? Number((capturedRevenueAtRisk / totalPositiveExposure).toFixed(4))
+          : null,
+      totalPositiveRevenueAtRisk: Math.round(totalPositiveExposure),
+    };
+  });
+  const thresholdConfusion = thresholdResult.confusionMatrix;
+  const negativeCount = thresholdConfusion.trueNegative + thresholdConfusion.falsePositive;
+  const businessMetrics = {
+    threshold: evaluationThreshold,
+    precision: thresholdResult.precision,
+    recall: thresholdResult.recall,
+    f1Score: thresholdResult.f1Score,
+    highRiskCaptureRate: thresholdResult.recall,
+    highRiskFalsePositiveRate:
+      negativeCount > 0
+        ? Number((thresholdConfusion.falsePositive / negativeCount).toFixed(4))
+        : 0,
+    confusionMatrix: thresholdConfusion,
+    revenueAtRiskCoverage:
+      totalPositiveExposure > 0
+        ? Number((capturedPositiveExposure / totalPositiveExposure).toFixed(4))
+        : null,
+    revenueAtRiskCoverageNote:
+      totalPositiveExposure > 0
+        ? 'Share of stored revenue-at-risk exposure among positive-label holdout customers captured above the selected threshold.'
+        : 'Unavailable because positive-label holdout records have no stored revenue-at-risk exposure.',
+  };
+  const calibrationMetrics = modelEvaluator.calculateCalibrationMetrics(scores, actuals);
   const totalCoefficientMagnitude = featureNames.reduce(
 	(sum, name) => sum + Math.abs(fitted.coefficients[name]),
 	0
@@ -181,10 +261,17 @@ const train = (dataset, { dataSource = 'unknown', createdBy = 'system' } = {}) =
 	trainingMethod: 'supervised_logistic_regression',
 	dataSource,
 	labelDefinition: 'Dormant/Churned = positive; Active/Recovered = negative; At Risk excluded.',
+	evaluationNotes:
+	  'Deterministic, label-stratified customer-ID holdout. Temporal validation is unavailable because the prototype has no verified label timestamps or historical feature snapshots.',
+	evaluationThreshold,
+	businessMetrics,
+	thresholdMetrics,
+	calibrationMetrics,
 	trainingRecords: trainingSamples.length,
 	testRecords: testSamples.length,
 	classCounts: classes,
 	rocAuc,
+	prAuc: modelEvaluator.calculatePRAUC(scores, actuals),
 	precision,
 	recall,
 	f1Score,

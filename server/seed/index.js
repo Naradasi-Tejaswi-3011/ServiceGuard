@@ -442,6 +442,10 @@ const seedDatabase = async ({
   force = false,
   closeConnection = false,
 } = {}) => {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Sample data generation is disabled in production.');
+  }
+
   const counts = DATASET_SIZES[size] || DATASET_SIZES.demo;
   const startTime = Date.now();
 

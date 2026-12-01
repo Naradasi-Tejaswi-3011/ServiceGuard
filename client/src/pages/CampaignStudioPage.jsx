@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import campaignService from '../services/campaignService';
+import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../context/ToastContext';
 import ConfirmDialog from '../components/ConfirmDialog';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -68,6 +69,11 @@ function getCampaignMetrics(campaign) {
 
 export default function CampaignStudioPage() {
   const { showSuccess, showError } = useToast();
+  const { role, user } = useAuth();
+  const canChooseDealership = role === 'admin';
+  const assignedDealership = DEALERSHIPS.find(
+    (dealership) => dealership.id === user?.dealershipId
+  );
 
   // Form state
   const [form, setForm] = useState({
@@ -75,11 +81,14 @@ export default function CampaignStudioPage() {
     type: CAMPAIGN_TYPES[0],
     channel: 'WhatsApp',
     offerType: OFFER_TYPES[0],
-    targetDealership: '',
+    targetDealership: role === 'service_manager' ? user?.dealershipId || '' : '',
     targetRiskBand: 'High',
     targetSegment: '',
     sendDate: new Date().toISOString().slice(0, 10),
     costPerContact: 45,
+    controlPercentage: 10,
+    bookingAttributionDays: 14,
+    serviceAttributionDays: 30,
     messageTemplate: buildDefaultTemplate(OFFER_TYPES[0], CAMPAIGN_TYPES[0]),
   });
   const [messageEdited, setMessageEdited] = useState(false);
@@ -92,6 +101,13 @@ export default function CampaignStudioPage() {
     targetLimit: SIMULATION_TARGET_LIMIT,
     consentExcluded: 0,
     optOutExcluded: 0,
+    alreadyBookedExcluded: 0,
+    negativeResponseExcluded: 0,
+    revenueAtRiskInAudience: 0,
+    averageRevenueAtRisk: 0,
+    highRiskCount: 0,
+    highRiskShare: 0,
+    consentCoverage: null,
   });
   const [estimatingReach, setEstimatingReach] = useState(false);
   const [audiencePreviewError, setAudiencePreviewError] = useState(null);
@@ -154,6 +170,22 @@ export default function CampaignStudioPage() {
             targetLimit: Number(res?.data?.targetLimit ?? res?.targetLimit ?? SIMULATION_TARGET_LIMIT),
             consentExcluded: Number(res?.data?.consentExcluded ?? res?.consentExcluded ?? 0),
             optOutExcluded: Number(res?.data?.optOutExcluded ?? res?.optOutExcluded ?? 0),
+            alreadyBookedExcluded: Number(
+              res?.data?.alreadyBookedExcluded ?? res?.alreadyBookedExcluded ?? 0
+            ),
+            negativeResponseExcluded: Number(
+              res?.data?.negativeResponseExcluded ?? res?.negativeResponseExcluded ?? 0
+            ),
+            revenueAtRiskInAudience: Number(
+              res?.data?.revenueAtRiskInAudience ?? res?.revenueAtRiskInAudience ?? 0
+            ),
+            averageRevenueAtRisk: Number(
+              res?.data?.averageRevenueAtRisk ?? res?.averageRevenueAtRisk ?? 0
+            ),
+            highRiskCount: Number(res?.data?.highRiskCount ?? res?.highRiskCount ?? 0),
+            highRiskShare: Number(res?.data?.highRiskShare ?? res?.highRiskShare ?? 0),
+            consentCoverage:
+              res?.data?.consentCoverage ?? res?.consentCoverage ?? null,
           });
           setAudiencePreviewError(null);
         }
@@ -191,37 +223,102 @@ export default function CampaignStudioPage() {
   // Projected economics
   const projections = useMemo(() => {
     const reach = Number(audiencePreview.selectedForSimulation) || 0;
-    const unitCost = Number(form.costPerContact) || 0;
-    const baseConversion =
+    const controlShare = Math.max(0, Math.min(50, Number(form.controlPercentage) || 0));
+    const controlCount = Math.round(reach * controlShare / 100);
+    const treatmentCount = Math.max(0, reach - controlCount);
+    const unitCost = Math.max(0, Number(form.costPerContact) || 0);
+    const baselineRate =
       form.targetRiskBand === 'High'
-        ? 0.22
+        ? 0.18
         : form.targetRiskBand === 'Medium'
-        ? 0.28
+        ? 0.22
         : form.targetRiskBand === 'Low'
-        ? 0.14
-        : 0.23;
+        ? 0.12
+        : 0.19;
     const channelMultiplier = form.channel === 'WhatsApp' ? 1.15 : form.channel === 'Phone Call' ? 1.25 : 1.0;
-    const expectedBookings = Math.round(reach * baseConversion * channelMultiplier);
+    const treatmentRate = Math.min(0.85, baselineRate * channelMultiplier);
+    const expectedBookings = Math.round(treatmentCount * treatmentRate);
+    const baselineBookings = Math.round(treatmentCount * baselineRate);
+    const estimatedIncrementalBookings = expectedBookings - baselineBookings;
     const avgRoTicket = 9800;
-    const expectedRevenueRecovery = expectedBookings * avgRoTicket;
-    const offerUnitRedemptionCost = form.offerType.includes('15%')
-      ? 1100
-      : form.offerType.includes('Voucher')
+    const incrementalGrossServiceRevenue = estimatedIncrementalBookings * avgRoTicket;
+    const outcomeSensitivityPoints = 5;
+    const lowIncrementalBookings = Math.round(
+      treatmentCount * (Math.max(0, treatmentRate - outcomeSensitivityPoints / 100) - baselineRate)
+    );
+    const highIncrementalBookings = Math.round(
+      treatmentCount * (Math.min(0.85, treatmentRate + outcomeSensitivityPoints / 100) - baselineRate)
+    );
+    const offerLabel = form.offerType.toLowerCase();
+    const offerUnitCost = offerLabel.includes('discount')
       ? 1500
-      : 450;
-    const estimatedCost = reach * unitCost + expectedBookings * offerUnitRedemptionCost;
+      : offerLabel.includes('pickup')
+        ? 800
+        : offerLabel.includes('express')
+          ? 200
+          : offerLabel.includes('courtesy') || offerLabel.includes('loaner')
+            ? 1200
+            : offerLabel.includes('loyalty') || offerLabel.includes('points')
+              ? 600
+              : form.channel === 'Phone Call'
+                ? 900
+                : form.channel === 'WhatsApp'
+                  ? 80
+                  : 50;
+    const estimatedCost = treatmentCount * (unitCost + offerUnitCost);
 
     return {
       reach,
+      controlCount,
+      treatmentCount,
+      baselineRate,
+      treatmentRate,
       estimatedCost,
       expectedBookings,
-      expectedRevenueRecovery,
+      baselineBookings,
+      estimatedIncrementalBookings,
+      incrementalGrossServiceRevenue,
+      outcomeSensitivityPoints,
+      lowIncrementalBookings,
+      highIncrementalBookings,
+      lowIncrementalGrossServiceRevenue: lowIncrementalBookings * avgRoTicket,
+      highIncrementalGrossServiceRevenue: highIncrementalBookings * avgRoTicket,
+      netSimulatedValue: incrementalGrossServiceRevenue - estimatedCost,
+      offerUnitCost,
     };
-  }, [audiencePreview.selectedForSimulation, form.costPerContact, form.targetRiskBand, form.channel, form.offerType]);
+  }, [
+    audiencePreview.selectedForSimulation,
+    form.controlPercentage,
+    form.costPerContact,
+    form.targetRiskBand,
+    form.channel,
+    form.offerType,
+  ]);
 
   const handleLaunch = async () => {
     if (!form.name.trim()) {
       showError('Please provide a campaign name.');
+      setLaunchConfirmOpen(false);
+      return;
+    }
+    const controlPercentage = Number(form.controlPercentage);
+    const costPerContact = Number(form.costPerContact);
+    const bookingWindow = Number(form.bookingAttributionDays);
+    const serviceWindow = Number(form.serviceAttributionDays);
+    if (
+      !Number.isFinite(costPerContact) ||
+      costPerContact < 0 ||
+      !Number.isFinite(controlPercentage) ||
+      controlPercentage < 0 ||
+      controlPercentage > 50 ||
+      !Number.isInteger(bookingWindow) ||
+      bookingWindow < 1 ||
+      bookingWindow > 90 ||
+      !Number.isInteger(serviceWindow) ||
+      serviceWindow < 1 ||
+      serviceWindow > 90
+    ) {
+      showError('Check cost, holdout share (0–50%), and whole-day attribution windows (1–90).');
       setLaunchConfirmOpen(false);
       return;
     }
@@ -248,6 +345,9 @@ export default function CampaignStudioPage() {
         targetSegment: form.targetSegment || 'ALL',
         sendDate: form.sendDate,
         costPerContact: Number(form.costPerContact) || 0,
+        controlPercentage: Number(form.controlPercentage),
+        bookingAttributionDays: Number(form.bookingAttributionDays),
+        serviceAttributionDays: Number(form.serviceAttributionDays),
         messageTemplate: form.messageTemplate,
         estimatedReach: projections.reach,
         estimatedCost: projections.estimatedCost,
@@ -279,7 +379,15 @@ export default function CampaignStudioPage() {
         campaignService.getPerformance(id).catch(() => null),
         campaignService.getResponses(id).catch(() => null),
       ]);
-      setBreakdown(perf || campaign);
+      setBreakdown(
+        perf?.campaign
+          ? {
+              ...perf.campaign,
+              rates: perf.rates || {},
+              segmentBreakdown: perf.segmentBreakdown || [],
+            }
+          : perf || campaign
+      );
       const respList = Array.isArray(resp) ? resp : resp?.responses || resp?.items || [];
       setResponses(respList);
     } finally {
@@ -345,8 +453,8 @@ export default function CampaignStudioPage() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">Campaign Studio</h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
-            Configure targeted omnichannel retention drives, preview projected ROI, and track
-            closed-loop service bookings.
+            Configure a consent-filtered cohort, inspect the treatment/control preflight, and
+            review estimates before recording a simulation.
           </p>
         </div>
 
@@ -360,6 +468,13 @@ export default function CampaignStudioPage() {
           <span>Refresh Campaigns</span>
         </button>
       </div>
+
+      <section className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950">
+        <h2 className="font-semibold">Campaign access and human review</h2>
+        <p className="mt-1">
+          Available to Service Managers and Admins. Campaign runs record simulated outcomes only; no real messages are sent and no messaging provider is connected. Review audience eligibility, consent, exclusions, and costs before recording a scenario.
+        </p>
+      </section>
 
       {/* Builder Split Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -432,18 +547,24 @@ export default function CampaignStudioPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Target Dealership</label>
-                <select
-                  value={form.targetDealership}
-                  onChange={(e) => handleFieldChange('targetDealership', e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-lg border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#3b82f6]"
-                >
-                  <option value="">All Dealerships</option>
-                  {DEALERSHIPS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+                {canChooseDealership ? (
+                  <select
+                    value={form.targetDealership}
+                    onChange={(e) => handleFieldChange('targetDealership', e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-lg border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#3b82f6]"
+                  >
+                    <option value="">All Dealerships</option>
+                    {DEALERSHIPS.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+                    {assignedDealership?.name || 'No dealership assigned'}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -503,25 +624,69 @@ export default function CampaignStudioPage() {
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block">
+                <span className="mb-1 block font-semibold text-slate-700">Holdout control (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={form.controlPercentage}
+                  onChange={(e) => handleFieldChange('controlPercentage', e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3b82f6]"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block font-semibold text-slate-700">Booking window (days)</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="90"
+                  value={form.bookingAttributionDays}
+                  onChange={(e) => handleFieldChange('bookingAttributionDays', e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3b82f6]"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block font-semibold text-slate-700">Service window (days)</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="90"
+                  value={form.serviceAttributionDays}
+                  onChange={(e) => handleFieldChange('serviceAttributionDays', e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#3b82f6]"
+                />
+              </label>
+            </div>
           </div>
         </div>
 
         {/* Right Panel: Campaign Preview & Launch */}
         <div className="lg:col-span-6 bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2">
                 <BarChart3 className="w-4 h-4 text-[#3b82f6]" />
                 <h2 className="text-sm font-semibold text-slate-900">
-                  2. Reach & Recovery Projection
+                  2. Campaign preflight scorecard
                 </h2>
               </div>
-              <span className="text-[11px] text-slate-500">
-                {estimatingReach ? 'Calculating audience...' : 'Consent-filtered cohort'}
+              <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
+                estimatingReach || audiencePreviewError || audiencePreview.selectedForSimulation === 0
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}>
+                {estimatingReach
+                  ? 'CALCULATING AUDIENCE'
+                  : audiencePreviewError || audiencePreview.selectedForSimulation === 0
+                    ? 'REVIEW REQUIRED'
+                    : 'AUDIENCE READY FOR MANAGER REVIEW'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
               <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span>Eligible for Outreach</span>
@@ -544,7 +709,7 @@ export default function CampaignStudioPage() {
 
               <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Expected Bookings</span>
+                  <span>Treatment bookings (assumed)</span>
                   <CalendarCheck className="w-3.5 h-3.5 text-blue-600" />
                 </div>
                 <p className="mt-1.5 text-xl font-bold text-[#3b82f6] tabular-nums">
@@ -554,13 +719,46 @@ export default function CampaignStudioPage() {
 
               <div className="rounded-xl border border-green-200 bg-green-50/70 p-3.5">
                 <div className="flex items-center justify-between text-xs text-green-800">
-                  <span>Expected Revenue Recovery</span>
+                  <span>Incremental bookings (scenario)</span>
+                  <CalendarCheck className="w-3.5 h-3.5 text-green-600" />
+                </div>
+                <p className="mt-1.5 text-xl font-bold text-green-700 tabular-nums">
+                  {formatNumber(projections.estimatedIncrementalBookings)}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-green-200 bg-green-50/70 p-3.5">
+                <div className="flex items-center justify-between text-xs text-green-800">
+                  <span>Simulated incremental gross service revenue</span>
                   <TrendingUp className="w-3.5 h-3.5 text-green-600" />
                 </div>
                 <p className="mt-1.5 text-xl font-bold text-green-700 tabular-nums">
-                  {formatCompactCurrency(projections.expectedRevenueRecovery)}
+                  {formatCompactCurrency(projections.incrementalGrossServiceRevenue)}
                 </p>
               </div>
+
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3.5">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>Net simulated value after cost</span>
+                  <IndianRupee className="w-3.5 h-3.5 text-slate-600" />
+                </div>
+                <p className={`mt-1.5 text-xl font-bold tabular-nums ${
+                  projections.netSimulatedValue >= 0 ? 'text-emerald-700' : 'text-red-700'
+                }`}>
+                  {formatCompactCurrency(projections.netSimulatedValue)}
+                </p>
+              </div>
+            </div>
+            <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs">
+              <p className="font-semibold text-blue-900">Illustrative outcome sensitivity range</p>
+              <p className="mt-1 text-blue-900">
+                At ±{projections.outcomeSensitivityPoints} percentage points around the assumed treatment booking rate:
+                {' '}{formatNumber(projections.lowIncrementalBookings)}–{formatNumber(projections.highIncrementalBookings)} incremental bookings and{' '}
+                {formatCurrency(projections.lowIncrementalGrossServiceRevenue)}–{formatCurrency(projections.highIncrementalGrossServiceRevenue)} simulated incremental gross service revenue, before campaign costs.
+              </p>
+              <p className="mt-1 text-[10px] text-blue-800">
+                Sensitivity band is an explicit planning assumption, not a statistical confidence interval or forecast.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:grid-cols-4">
@@ -571,7 +769,7 @@ export default function CampaignStudioPage() {
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">Eligible & consented</p>
+                <p className="text-slate-500" title="Customers with recorded explicit consent and no opt-out, future booking, or negative-response exclusion">Eligible & consented</p>
                 <p className="mt-0.5 font-bold text-green-700 tabular-nums">
                   {formatNumber(audiencePreview.eligible)}
                 </p>
@@ -588,13 +786,59 @@ export default function CampaignStudioPage() {
               <div>
                 <p className="text-slate-500">Excluded from outreach</p>
                 <p className="mt-0.5 font-bold text-amber-700 tabular-nums">
-                  {formatNumber(audiencePreview.consentExcluded + audiencePreview.optOutExcluded)}
+                  {formatNumber(Math.max(0, audiencePreview.totalInScope - audiencePreview.eligible))}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500" title="Treatment customers receive the modeled intervention; control customers provide a non-contact comparison group. Assignment is deterministic, not randomized.">Treatment / control</p>
+                <p className="mt-0.5 font-bold text-slate-900 tabular-nums">
+                  {formatNumber(projections.treatmentCount)} / {formatNumber(projections.controlCount)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500" title="Probability-weighted exposure, not confirmed loss.">Audience revenue at risk</p>
+                <p className="mt-0.5 font-bold text-amber-800 tabular-nums">
+                  {formatCurrency(audiencePreview.revenueAtRiskInAudience)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">High-risk share</p>
+                <p className="mt-0.5 font-bold text-red-700 tabular-nums">
+                  {formatPercent(audiencePreview.highRiskShare)}
+                  <span className="ml-1 text-[10px] font-normal text-slate-500">
+                    ({formatNumber(audiencePreview.highRiskCount)})
+                  </span>
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Average at-risk exposure</p>
+                <p className="mt-0.5 font-bold text-slate-900 tabular-nums">
+                  {formatCurrency(audiencePreview.averageRevenueAtRisk)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Consent coverage in scope</p>
+                <p className="mt-0.5 font-bold text-slate-900 tabular-nums">
+                  {audiencePreview.consentCoverage === null
+                    ? '—'
+                    : formatPercent(audiencePreview.consentCoverage)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Bookings / service windows</p>
+                <p className="mt-0.5 font-bold text-slate-900 tabular-nums">
+                  {form.bookingAttributionDays} / {form.serviceAttributionDays} days
                 </p>
               </div>
             </div>
             <p className="text-[11px] text-slate-500">
               Exclusions: {formatNumber(audiencePreview.consentExcluded)} without recorded marketing consent;{' '}
-              {formatNumber(audiencePreview.optOutExcluded)} opted out or missing opt-out status. Exclusion groups are non-overlapping.
+              {formatNumber(audiencePreview.optOutExcluded)} opted out;{' '}
+              {formatNumber(audiencePreview.alreadyBookedExcluded)} already booked;{' '}
+              {formatNumber(audiencePreview.negativeResponseExcluded)} negative-response risk.
+            </p>
+            <p className="text-[10px] text-slate-500">
+              Exclusion reason counts may overlap. “Audience ready” means the preflight preview completed; this action does not dispatch messages.
             </p>
             <p className="text-[11px] text-slate-500">
               Filters: {form.targetDealership ? DEALERSHIPS.find((d) => d.id === form.targetDealership)?.name : 'All dealerships'}
@@ -602,7 +846,14 @@ export default function CampaignStudioPage() {
               {' • '} {form.targetSegment || 'All segments'}
             </p>
             <p className="text-[11px] text-slate-500">
-              Projected bookings and revenue are illustrative estimates based on fixed demo assumptions, not measured campaign results.
+              Assumed baseline completion: {formatPercent(projections.baselineRate * 100)}; assumed treatment completion:{' '}
+              {formatPercent(projections.treatmentRate * 100)}; scenario incremental bookings:{' '}
+              {formatNumber(projections.estimatedIncrementalBookings)}. Incremental gross revenue is incremental bookings × assumed ₹9,800 service ticket; net scenario value subtracts estimated contact and offer cost. These are planning assumptions, not measured campaign results.
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Cost estimate includes treatment contact cost and modeled offer cost per treatment customer
+              ({formatCurrency(projections.offerUnitCost)}). Holdout assignment is a deterministic customer-ID hash,
+              not randomized; attribution windows are configuration metadata, not verified event-time attribution.
             </p>
             {audiencePreview.eligible === 0 && !estimatingReach && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -645,7 +896,7 @@ export default function CampaignStudioPage() {
 
           <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
             <p className="text-[11px] text-slate-500">
-              Demo only: running this campaign creates simulated sends and outcomes. No messages are delivered.
+              Outcome estimates only; this workspace is not connected to a messaging provider.
             </p>
             <button
               type="button"
@@ -654,7 +905,7 @@ export default function CampaignStudioPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 shadow-sm shrink-0 transition-colors"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Run Campaign Simulation</span>
+              <span>Review &amp; Run Simulation</span>
             </button>
           </div>
         </div>
@@ -664,9 +915,9 @@ export default function CampaignStudioPage() {
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Campaign Performance Ledger</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Campaign Activity Ledger</h2>
             <p className="text-xs text-slate-500">
-              Click any campaign row to inspect detailed response and booking attribution.
+            Simulated outcomes only. Click a campaign row to inspect its audience and configured attribution windows.
             </p>
           </div>
           <span className="text-xs text-slate-500">{campaigns.length} campaigns</span>
@@ -705,12 +956,12 @@ export default function CampaignStudioPage() {
                 <tr className="bg-gray-50 border-b border-gray-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   {[
                     { key: 'name', label: 'Campaign' },
-                    { key: 'sent', label: 'Sent' },
+                    { key: 'sent', label: 'Sim. send attempts' },
                     { key: 'deliveryRate', label: 'Delivery Rate' },
                     { key: 'responseRate', label: 'Response Rate' },
                     { key: 'bookingRate', label: 'Booking Rate' },
-                    { key: 'revenueRecovered', label: 'Revenue Recovered' },
-                    { key: 'roi', label: 'ROI' },
+                    { key: 'revenueRecovered', label: 'Sim. Revenue Attributed' },
+                    { key: 'roi', label: 'Sim. gross value / cost' },
                   ].map((col) => (
                     <th
                       key={col.key}
@@ -796,6 +1047,9 @@ export default function CampaignStudioPage() {
                 Offer: {selectedCampaign.offerType} • Channel:{' '}
                 <span className="uppercase">{selectedCampaign.channel}</span>
               </p>
+              <p className="mt-1 text-[11px] text-amber-800">
+                Simulated outcomes · deterministic holdout assignment; no causal impact is established.
+              </p>
             </div>
             <button
               type="button"
@@ -814,27 +1068,42 @@ export default function CampaignStudioPage() {
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 {[
                   {
-                    label: 'Delivered',
+                    label: 'Treatment / holdout',
+                    val: `${formatNumber(selectedCampaign.treatmentCount || 0)} / ${formatNumber(selectedCampaign.controlCount || 0)}`,
+                  },
+                  {
+                    label: 'Booking / service windows',
+                    val: `${selectedCampaign.bookingAttributionDays || 14} / ${selectedCampaign.serviceAttributionDays || 30} days`,
+                  },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-lg bg-blue-50/60 border border-blue-100 p-3">
+                    <p className="text-[11px] text-slate-500">{stat.label}</p>
+                    <p className="mt-1 text-base font-bold text-slate-900 tabular-nums">{stat.val}</p>
+                  </div>
+                ))}
+                {[
+                  {
+                    label: 'Simulated delivered',
                     val: formatNumber(
                       breakdown?.delivered ?? breakdown?.metrics?.delivered ?? breakdown?.sent ?? 0
                     ),
                   },
                   {
-                    label: 'Responses',
+                    label: 'Simulated responses',
                     val: formatNumber(
                       breakdown?.responses ?? breakdown?.metrics?.responses ?? responses.length
                     ),
                   },
                   {
-                    label: 'Bookings',
-                    val: formatNumber(breakdown?.bookings ?? breakdown?.metrics?.bookings ?? 0),
+                    label: 'Simulated bookings',
+                    val: formatNumber(breakdown?.booked ?? breakdown?.bookings ?? breakdown?.metrics?.bookings ?? 0),
                   },
                   {
-                    label: 'Campaign Spend',
+                    label: 'Simulated campaign spend',
                     val: formatCurrency(breakdown?.cost ?? breakdown?.totalCost ?? breakdown?.estimatedCost ?? 0),
                   },
                   {
-                    label: 'Recovered Revenue',
+                    label: 'Simulated revenue attributed',
                     val: formatCurrency(
                       breakdown?.revenueRecovered ?? breakdown?.metrics?.revenueRecovered ?? 0
                     ),
@@ -853,9 +1122,10 @@ export default function CampaignStudioPage() {
                     <thead className="bg-gray-50 border-b border-gray-200 text-[11px] uppercase text-slate-500">
                       <tr>
                         <th className="py-2 px-3">Customer</th>
+                        <th className="py-2 px-3">Group</th>
                         <th className="py-2 px-3">Channel</th>
-                        <th className="py-2 px-3">Response</th>
-                        <th className="py-2 px-3">Booked RO Value</th>
+                        <th className="py-2 px-3">Simulated outcome</th>
+                        <th className="py-2 px-3">Simulated attributed value</th>
                         <th className="py-2 px-3">Date</th>
                       </tr>
                     </thead>
@@ -863,15 +1133,34 @@ export default function CampaignStudioPage() {
                       {responses.slice(0, 10).map((resp, idx) => (
                         <tr key={resp._id || idx}>
                           <td className="py-2 px-3 font-medium text-slate-900">
-                            {resp.customerName || resp.customer?.name || 'Customer'}
+                            {resp.customerName ||
+                              [resp.customer?.firstName, resp.customer?.lastName].filter(Boolean).join(' ') ||
+                              'Customer'}
+                          </td>
+                          <td className="py-2 px-3 text-slate-600">
+                            {resp.controlAssignment === 'Holdout Control' ? 'Control' : 'Treatment'}
                           </td>
                           <td className="py-2 px-3 uppercase text-slate-600">{resp.channel || selectedCampaign.channel}</td>
-                          <td className="py-2 px-3 text-slate-700">{resp.status || resp.outcome || 'Responded'}</td>
+                          <td className="py-2 px-3 text-slate-700">
+                            {resp.serviceCompleted
+                              ? 'Service completed'
+                              : resp.appointmentBooked
+                                ? 'Booking made'
+                                : resp.replied
+                                  ? 'Replied'
+                                  : resp.clicked
+                                    ? 'Clicked'
+                                    : resp.opened
+                                      ? 'Opened'
+                                      : resp.delivered
+                                        ? 'Delivered'
+                                        : 'No delivery'}
+                          </td>
                           <td className="py-2 px-3 font-semibold text-green-600 tabular-nums">
-                            {formatCurrency(resp.revenueRecovered ?? resp.roValue ?? 0)}
+                            {formatCurrency(resp.revenueAttributed ?? resp.revenueRecovered ?? resp.roValue ?? 0)}
                           </td>
                           <td className="py-2 px-3 text-slate-500">
-                            {formatDate(resp.respondedAt || resp.createdAt)}
+                            {formatDate(resp.sentDate || resp.respondedAt || resp.createdAt)}
                           </td>
                         </tr>
                       ))}
@@ -894,9 +1183,10 @@ export default function CampaignStudioPage() {
           `Offer: ${form.offerType}`,
           `Target: ${DEALERSHIPS.find((d) => d.id === form.targetDealership)?.name || 'All dealerships'} • ${form.targetRiskBand || 'All risk bands'} • ${form.targetSegment || 'All segments'}`,
           `Audience: ${formatNumber(audiencePreview.selectedForSimulation)} selected from ${formatNumber(audiencePreview.eligible)} eligible customers (maximum ${formatNumber(audiencePreview.targetLimit)})`,
-          `Excluded: ${formatNumber(audiencePreview.consentExcluded)} without recorded consent; ${formatNumber(audiencePreview.optOutExcluded)} opted out or missing opt-out status`,
+          `Excluded: ${formatNumber(audiencePreview.consentExcluded)} without recorded consent; ${formatNumber(audiencePreview.optOutExcluded)} opted out or missing opt-out status; ${formatNumber(audiencePreview.alreadyBookedExcluded)} already booked; ${formatNumber(audiencePreview.negativeResponseExcluded)} negative-response risk (reason counts may overlap)`,
           `Estimated Total Cost: ${formatCurrency(projections.estimatedCost)}`,
-          `Projected Recovery: ${formatCompactCurrency(projections.expectedRevenueRecovery)}`,
+          `Simulated incremental gross service revenue (assumption): ${formatCompactCurrency(projections.incrementalGrossServiceRevenue)}`,
+          `Net simulated value after estimated campaign cost: ${formatCompactCurrency(projections.netSimulatedValue)}`,
         ]}
         confirmLabel="Run Simulation"
         loading={launching}

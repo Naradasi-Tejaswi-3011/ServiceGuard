@@ -5,11 +5,13 @@ const { ROLES } = require('../config/constants');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(
+  protect,
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ANALYST)
+);
 
 router.post(
   '/run',
-  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ANALYST),
   modelController.runModel
 );
 router.get('/latest', modelController.getLatest);

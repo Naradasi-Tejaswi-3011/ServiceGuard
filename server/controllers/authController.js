@@ -20,8 +20,10 @@ const signToken = (user) =>
 const register = async (req, res, next) => {
   try {
     const { name, email, password, role, dealershipId } = req.body;
+    const normalizedName = String(name || '').trim();
+    const normalizedEmail = String(email || '').trim().toLowerCase();
 
-    if (!name || !email || !password) {
+    if (!normalizedName || !normalizedEmail || !password) {
       return res.status(400).json({
         success: false,
         message: 'Name, email, and password are required.',
@@ -35,7 +37,20 @@ const register = async (req, res, next) => {
       });
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a valid email address.',
+      });
+    }
+
+    if (role && !ROLE_VALUES.includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Select a valid user role.',
+      });
+    }
+
     const existing = await User.findOne({ email: normalizedEmail });
     if (existing) {
       return res.status(409).json({
@@ -48,32 +63,48 @@ const register = async (req, res, next) => {
       role && ROLE_VALUES.includes(role) ? role : ROLES.ADVISOR;
 
     const user = await User.create({
-      name: String(name).trim(),
+      name: normalizedName,
       email: normalizedEmail,
-      passwordHash: password,
+      passwordHash: String(password),
       role: assignedRole,
-      dealershipId: dealershipId || 'DLR-HYD-01',
+      dealershipId: String(dealershipId || req.user.dealershipId || 'DLR-HYD-01').trim(),
     });
-
-    const token = signToken(user);
 
     await AuditLog.create({
       logId: `LOG-${uuidv4().slice(0, 8).toUpperCase()}`,
-      actorId: String(user._id),
-      actorRole: user.role,
+      actorId: String(req.user._id),
+      actorRole: req.user.role,
       action: 'USER_REGISTERED',
       entityType: 'User',
       entityId: String(user._id),
       afterState: { email: user.email, role: user.role, dealershipId: user.dealershipId },
-      reason: 'User self-registration',
+      reason: 'Created by an administrator',
       ipAddress: req.ip || '',
     });
 
     return res.status(201).json({
       success: true,
-      token,
       user: user.toJSON(),
     });
+  } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'An account with this email already exists.',
+      });
+    }
+    return next(err);
+  }
+};
+
+const listUsers = async (req, res, next) => {
+  try {
+    const users = await User.find({})
+      .select('name email role dealershipId createdAt')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({ success: true, users });
   } catch (err) {
     return next(err);
   }
@@ -161,6 +192,7 @@ const logout = async (req, res, next) => {
 
 module.exports = {
   register,
+  listUsers,
   login,
   getMe,
   logout,

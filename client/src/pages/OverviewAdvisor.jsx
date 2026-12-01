@@ -134,17 +134,21 @@ export default function OverviewAdvisor() {
 		</div>
 	  </div>
 
-	  {/* Knowledge Base */}
+	  {/* Customer Support Shortcuts */}
 	  <div className="bg-gradient-to-br from-indigo-50 to-indigo-100 rounded-xl border border-indigo-200 p-6">
 		<div className="flex items-center gap-3 mb-4">
 		  <BookOpen className="w-6 h-6 text-indigo-600" />
-		  <h3 className="text-lg font-semibold text-slate-900">Resources & Guides</h3>
+		  <h3 className="text-lg font-semibold text-slate-900">Customer Support</h3>
 		</div>
 		<p className="text-sm text-slate-700 mb-4">
-		  Learn more about our service packages, customer lifetime value, and how recommendations are made.
+		  Find a customer profile, review service history, and prepare for their next appointment.
 		</p>
-		<button className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-semibold hover:bg-indigo-700 transition-colors text-sm">
-		  View Knowledge Base
+		<button
+		  type="button"
+		  onClick={() => navigate('/retention')}
+		  className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-semibold hover:bg-indigo-700 transition-colors text-sm"
+		>
+		  Search Customer Records
 		</button>
 	  </div>
 

@@ -49,6 +49,21 @@ const calculateRevenueAtRisk = (customer = {}, vehicle = null, serviceOrders = [
   const completedOrders = (serviceOrders || [])
     .filter((o) => !o.serviceStatus || o.serviceStatus === 'Completed')
     .sort((a, b) => new Date(b.serviceDate) - new Date(a.serviceDate));
+  const historySpanDays =
+    completedOrders.length > 1
+      ? Math.max(
+          0,
+          (new Date(completedOrders[0].serviceDate) -
+            new Date(completedOrders[completedOrders.length - 1].serviceDate)) /
+            (1000 * 60 * 60 * 24)
+        )
+      : 0;
+  const forecastConfidence =
+    completedOrders.length >= 4 && historySpanDays >= 365
+      ? 'High'
+      : completedOrders.length >= 2 && historySpanDays >= 180
+        ? 'Medium'
+        : 'Low';
 
   const historicalAvgOrder =
     completedOrders.length > 0
@@ -69,8 +84,8 @@ const calculateRevenueAtRisk = (customer = {}, vehicle = null, serviceOrders = [
   );
 
   const riskScore = clamp(Number(customer.riskScore ?? 0.5), 0, 1);
-  const grossExposure = forecastAnnual + deferredWorkValue * 0.5;
-  const revenueAtRisk = Math.round(grossExposure * riskScore);
+  const revenueAtRisk = Math.round(forecastAnnual * riskScore);
+  const deferredWorkExposure = Math.round(deferredWorkValue * 0.5 * riskScore);
 
   let riskExposure = 'Low';
   if ((riskScore >= 0.7 && revenueAtRisk >= 14000) || revenueAtRisk >= 30000) {
@@ -85,6 +100,13 @@ const calculateRevenueAtRisk = (customer = {}, vehicle = null, serviceOrders = [
     forecastAnnual,
     expectedNextService,
     revenueAtRisk,
+    deferredWorkExposure,
+    totalExposureConsidered: revenueAtRisk + deferredWorkExposure,
+    forecastConfidence,
+    forecastConfidenceBasis:
+      completedOrders.length > 0
+        ? `${completedOrders.length} completed service order(s) across ${Math.round(historySpanDays)} days, blended with vehicle-segment benchmark`
+        : 'Vehicle-segment benchmark; no completed service history',
     riskExposure,
     deferredWorkValue,
     segment,

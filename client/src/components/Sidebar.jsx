@@ -10,6 +10,7 @@ import {
   LogOut,
   ShieldCheck,
   X,
+  FlaskConical,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { ROLE_LABELS } from '../utils/constants';
@@ -20,6 +21,7 @@ import { ROLE_LABELS } from '../utils/constants';
 function getNavItemsByRole(role) {
   const commonItems = [
     { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/demo', label: 'Decision Scenarios', icon: FlaskConical },
   ];
 
   if (role === 'service_manager' || role === 'admin') {
@@ -27,11 +29,9 @@ function getNavItemsByRole(role) {
       ...commonItems,
       { to: '/retention', label: 'View Customers', icon: ShieldAlert },
       { to: '/campaigns', label: 'Campaign Studio', icon: Megaphone },
-      { to: '/recovery', label: 'Recovery Results', icon: TrendingUp },
-      ...(role === 'admin' ? [
-        { to: '/model', label: 'Model & Data', icon: Cpu },
-        { to: '/settings', label: 'Settings', icon: Settings },
-      ] : []),
+      { to: '/recovery', label: 'Recovery Analytics', icon: TrendingUp },
+      { to: '/model', label: 'Model & Data', icon: Cpu },
+      { to: '/settings', label: 'Settings & Audit', icon: Settings },
     ];
   }
 
@@ -45,9 +45,9 @@ function getNavItemsByRole(role) {
   if (role === 'analyst') {
     return [
       ...commonItems,
-      { to: '/recovery', label: 'Analytics', icon: TrendingUp },
+      { to: '/recovery', label: 'Recovery Analytics', icon: TrendingUp },
       { to: '/model', label: 'Model & Data', icon: Cpu },
-      { to: '/settings', label: 'Audit', icon: Settings },
+      { to: '/settings', label: 'Audit & Data Dictionary', icon: Settings },
     ];
   }
 
@@ -119,7 +119,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
         {/* Role-specific Navigation links */}
         <nav className="sg-sidebar__nav flex-1 py-5 space-y-1 overflow-y-auto sidebar-scroll" aria-label="Main navigation">
           <div className="px-5 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            {role === 'service_manager' && 'Recovery Workspace'}
+            {role === 'service_manager' && 'Service Operations'}
             {role === 'admin' && 'Admin Panel'}
             {role === 'advisor' && 'Customer Support'}
             {role === 'analyst' && 'Analytics'}

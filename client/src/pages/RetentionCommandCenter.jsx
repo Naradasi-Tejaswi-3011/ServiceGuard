@@ -23,6 +23,8 @@ import RiskBadge from '../components/RiskBadge';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import OutreachEditor from '../components/OutreachEditor';
+import DecisionWorkflow from '../components/DecisionWorkflow';
+import { useAuth } from '../hooks/useAuth';
 import {
   COLORS_MAP,
   CUSTOMER_SEGMENTS,
@@ -100,8 +102,14 @@ function getStatus(row) {
 
 export default function RetentionCommandCenter() {
   const navigate = useNavigate();
+  const { role, user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const { showSuccess, showError, showInfo } = useToast();
+  const canApproveOutreach = role === 'admin' || role === 'service_manager';
+  const canChooseDealership = role === 'admin';
+  const assignedDealership = DEALERSHIPS.find(
+    (dealership) => dealership.id === user?.dealershipId
+  );
 
   // Filter state
   const [filters, setFilters] = useState({
@@ -133,9 +141,11 @@ export default function RetentionCommandCenter() {
 
   // Outreach Modal state
   const [modalCustomer, setModalCustomer] = useState(null);
+  const [modalIntervention, setModalIntervention] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [sendingOutreach, setSendingOutreach] = useState(false);
   const [activeInterventionId, setActiveInterventionId] = useState(null);
+  const [outreachChannel, setOutreachChannel] = useState('whatsapp');
   const [outreachMessages, setOutreachMessages] = useState({
     whatsapp: '',
     sms: '',
@@ -355,6 +365,7 @@ export default function RetentionCommandCenter() {
   const openOutreachModal = async (row) => {
     const id = getCustomerId(row);
     setModalCustomer(row);
+    setModalIntervention(row?.recommendedIntervention || null);
     setModalLoading(true);
     setActiveInterventionId(
       row?.recommendedIntervention?._id ||
@@ -369,47 +380,67 @@ export default function RetentionCommandCenter() {
         customerService.getRecommendations(id).catch(() => null),
       ]);
 
-      const recList = Array.isArray(recs) ? recs : recs?.recommendations || recs?.interventions || [];
-      const topRec = recList[0] || row?.recommendedIntervention;
+      const saved = recs?.savedInterventions || recs?.interventions || [];
+      const ranked = Array.isArray(recs)
+        ? recs
+        : recs?.rankedInterventions || recs?.recommendations || [];
+      const recList = (ranked.length ? ranked : saved).map((recommendation) => {
+        const existing = saved.find(
+          (item) => item.interventionType === recommendation.interventionType
+        );
+        return existing ? { ...recommendation, ...existing } : recommendation;
+      });
+      const topRec =
+        saved.find((item) =>
+          ['Approved', 'Pending Approval'].includes(item.decisionStatus)
+        ) ||
+        saved[0] ||
+        row?.recommendedIntervention ||
+        recList[0];
       if (topRec?._id || topRec?.id) {
         setActiveInterventionId(topRec._id || topRec.id);
       }
+      setModalIntervention(topRec || null);
+      const savedChannel = String(
+        topRec?.outreachDraft?.channel || topRec?.channel || ''
+      ).toLowerCase();
+      setOutreachChannel(['whatsapp', 'sms', 'email'].includes(savedChannel) ? savedChannel : 'whatsapp');
 
       const messages = preview?.messages || preview || {};
+      const savedMessages = topRec?.outreachDraft?.messages || {};
       const vehicleName = getVehicleLabel(row);
       const actionLabel = getRecommendedActionLabel(row);
 
       setOutreachMessages({
         whatsapp:
+          savedMessages.whatsapp ||
           messages.whatsapp ||
           `Hi ${getCustomerName(row)}, your ${vehicleName} is due for periodic maintenance at ${
             row.dealership || 'our dealership'
           }. We've reserved ${actionLabel} for your convenience. Reply YES to confirm a slot.`,
         sms:
+          savedMessages.sms ||
           messages.sms ||
           `ServiceGuard Alert: Your ${vehicleName} is due for service. Enjoy ${actionLabel} at ${
             row.dealership || 'Service Center'
           }. Book your bay today.`,
         email:
-          typeof messages.email === 'object' && messages.email !== null
-            ? {
-                subject:
-                  messages.email.subject ||
-                  `Priority Service Benefit for Your ${vehicleName}`,
-                body:
-                  messages.email.body ||
-                  `Dear ${getCustomerName(row)},\n\nWe noticed your ${vehicleName} is ready for its next scheduled inspection. To ensure uninterrupted factory-grade care, we are offering ${actionLabel}.\n\nWarm regards,\n${
-                    row.dealership || 'Service Team'
-                  }`,
-              }
-            : {
-                subject: `Priority Service Benefit for Your ${vehicleName}`,
-                body:
-                  messages.email ||
-                  `Dear ${getCustomerName(row)},\n\nWe noticed your ${vehicleName} is ready for its next scheduled inspection. To ensure uninterrupted factory-grade care, we are offering ${actionLabel}.\n\nWarm regards,\n${
-                    row.dealership || 'Service Team'
-                  }`,
-              },
+          {
+            subject:
+              savedMessages.email?.subject ||
+              (typeof messages.email === 'object' && messages.email !== null
+                ? messages.email.subject
+                : '') ||
+              `Priority Service Benefit for Your ${vehicleName}`,
+            body:
+              savedMessages.email?.body ||
+              (typeof messages.email === 'object' && messages.email !== null
+                ? messages.email.body
+                : messages.email) ||
+              `Dear ${getCustomerName(row)},\n\nWe noticed your ${vehicleName} is ready for its next scheduled inspection. To ensure uninterrupted factory-grade care, we are offering ${actionLabel}.\n\nWarm regards,\n${
+                row.dealership || 'Service Team'
+              }`,
+          },
       });
     } finally {
       setModalLoading(false);
@@ -422,6 +453,10 @@ export default function RetentionCommandCenter() {
 
   const handleApproveOutreach = async (channel, allMessages) => {
     if (!modalCustomer) return;
+    if (!canApproveOutreach) {
+      showError('Advisor role is prepare-only. A Service Manager or Admin must approve outreach.');
+      return;
+    }
     setSendingOutreach(true);
     try {
       let targetId = activeInterventionId;
@@ -437,10 +472,14 @@ export default function RetentionCommandCenter() {
       }
 
       if (targetId) {
-        await interventionService.approve(targetId, {
+        const response = await interventionService.approve(targetId, {
           channel,
-          message: allMessages[channel],
+          messages: allMessages,
+          reason: 'Reviewed in Retention workspace',
         });
+        setModalIntervention(response?.data || response);
+      } else {
+        throw new Error('Could not create or locate an intervention for approval.');
       }
       showSuccess(`Outreach draft approved for ${getCustomerName(modalCustomer)}`);
       await fetchCustomers();
@@ -451,8 +490,50 @@ export default function RetentionCommandCenter() {
     }
   };
 
+  const handleSaveOutreachDraft = async (channel, allMessages) => {
+    if (!modalCustomer) return;
+    if (role !== 'advisor') {
+      showError('Only an Advisor can submit a draft for review.');
+      return;
+    }
+    setSendingOutreach(true);
+    try {
+      let targetId = activeInterventionId;
+      if (!targetId) {
+        const generated = await interventionService.generateRecommendations({
+          customerId: getCustomerId(modalCustomer),
+        });
+        const list = Array.isArray(generated)
+          ? generated
+          : generated?.recommendations || generated?.interventions || generated?.items || [];
+        targetId = list[0]?._id || list[0]?.id || generated?._id || generated?.id;
+      }
+
+      if (!targetId) {
+        throw new Error('Could not create or locate an intervention for this draft.');
+      }
+      setActiveInterventionId(targetId);
+      const response = await interventionService.saveDraft(targetId, {
+        channel,
+        messages: allMessages,
+        reason: 'Advisor submitted draft from Retention workspace',
+      });
+      setModalIntervention(response?.data || response);
+      showSuccess(`Draft saved for ${getCustomerName(modalCustomer)} and queued for review.`);
+      await fetchCustomers();
+    } catch (err) {
+      showError(err?.response?.data?.message || err?.message || 'Failed to save outreach draft');
+    } finally {
+      setSendingOutreach(false);
+    }
+  };
+
   const handleSendOutreach = async (channel, allMessages) => {
     if (!modalCustomer) return;
+    if (!canApproveOutreach) {
+      showError('Advisor role is prepare-only. A Service Manager or Admin must record simulated outreach.');
+      return;
+    }
     setSendingOutreach(true);
     try {
       let targetId = activeInterventionId;
@@ -468,16 +549,14 @@ export default function RetentionCommandCenter() {
       }
 
       if (targetId) {
-        await interventionService.approve(targetId, {
-          channel,
-          message: allMessages[channel],
-        }).catch(() => {});
         await interventionService.send(targetId, {
           channel,
           message: allMessages[channel],
         });
+      } else {
+        throw new Error('Could not locate an approved intervention to simulate.');
       }
-      showSuccess(`Simulated ${channel.toUpperCase()} outreach sent to ${getCustomerName(modalCustomer)}`);
+      showSuccess(`Simulated ${channel.toUpperCase()} outreach outcome recorded for ${getCustomerName(modalCustomer)}`);
       setModalCustomer(null);
       await fetchCustomers();
     } catch (err) {
@@ -502,8 +581,8 @@ export default function RetentionCommandCenter() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">Retention Command Center</h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
-            Prioritize at-risk vehicle owners by expected service revenue exposure and dispatch
-            human-approved offers.
+            Prioritize customers by expected service revenue at risk, review best-fit actions, and
+            track simulated recovery outcomes.
           </p>
         </div>
 
@@ -529,6 +608,8 @@ export default function RetentionCommandCenter() {
           </button>
         </div>
       </div>
+
+      <DecisionWorkflow activeStep={1} />
 
       {/* Defection Radar */}
       <DefectionRadar data={radarData} onSelectQuadrant={handleQuadrantFilter} />
@@ -571,18 +652,24 @@ export default function RetentionCommandCenter() {
           </div>
 
           {/* Dealership */}
-          <select
-            value={filters.dealership}
-            onChange={(e) => updateFilter('dealership', e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#3b82f6]"
-          >
-            <option value="">All Dealerships</option>
-            {DEALERSHIPS.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+          {canChooseDealership ? (
+            <select
+              value={filters.dealership}
+              onChange={(e) => updateFilter('dealership', e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-lg border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#3b82f6]"
+            >
+              <option value="">All Dealerships</option>
+              {DEALERSHIPS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="flex items-center rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              {assignedDealership?.name || 'No dealership assigned'}
+            </div>
+          )}
 
           {/* Risk Band */}
           <select
@@ -684,10 +771,14 @@ export default function RetentionCommandCenter() {
         ) : sortedCustomers.length === 0 ? (
           <div className="p-6">
             <EmptyState
-              title="No matching customers found"
-              description="Adjust your cohort filters or seed synthetic dealership records in Settings."
-              actionLabel="Go to Settings"
-              onAction={() => navigate('/settings')}
+              title={Object.values(filters).some(Boolean) ? 'No customers match these filters' : 'No customers to review yet'}
+              description={
+                Object.values(filters).some(Boolean)
+                  ? 'Clear filters to see the full customer queue, or change your search.'
+                  : 'Customer records are not available for this dealership. Ask your platform administrator to check the data connection.'
+              }
+              actionLabel={Object.values(filters).some(Boolean) ? 'Clear filters' : undefined}
+              onAction={Object.values(filters).some(Boolean) ? clearFilters : undefined}
             />
           </div>
         ) : (
@@ -821,10 +912,10 @@ export default function RetentionCommandCenter() {
                               onClick={() => openOutreachModal(row)}
                               disabled={status === 'Suppressed'}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 disabled:opacity-40"
-                              title="Approve and simulate outreach"
+                              title={canApproveOutreach ? 'Review outreach draft' : 'Prepare an outreach draft'}
                             >
                               <Send className="w-3 h-3" />
-                              <span>Send</span>
+                              <span>{canApproveOutreach ? 'Review' : 'Prepare'}</span>
                             </button>
                           </div>
                         </td>
@@ -896,7 +987,7 @@ export default function RetentionCommandCenter() {
             <div className="px-5 py-3.5 bg-[#0f172a] text-white flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold">
-                  Approve & Simulate Retention Outreach
+                  {canApproveOutreach ? 'Review Retention Outreach' : 'Prepare Outreach Draft'}
                 </h3>
                 <p className="text-xs text-slate-300">
                   {getCustomerName(modalCustomer)} • {getVehicleLabel(modalCustomer)} •{' '}
@@ -920,12 +1011,24 @@ export default function RetentionCommandCenter() {
                 <OutreachEditor
                   message={outreachMessages}
                   onEdit={handleEditOutreach}
+                  onSaveDraft={handleSaveOutreachDraft}
                   onApprove={handleApproveOutreach}
                   onSend={handleSendOutreach}
                   loading={sendingOutreach}
                   customerName={getCustomerName(modalCustomer)}
-                  consentStatus={modalCustomer.consent !== false}
-                  status={getStatus(modalCustomer)}
+                  consentStatus={
+                    (modalCustomer.marketingConsent ?? modalCustomer.consent) === true &&
+                    modalCustomer.optOut === false &&
+                    modalCustomer.manualSuppression !== true &&
+                    modalCustomer.suppressed !== true &&
+                    modalCustomer.upliftSegment !== 'Negative-response risk'
+                  }
+                  status={modalIntervention?.decisionStatus || getStatus(modalCustomer)}
+                  canApprove={canApproveOutreach}
+                  canSaveDraft={role === 'advisor'}
+                  canSimulate={canApproveOutreach}
+                  activeChannel={outreachChannel}
+                  onChannelChange={setOutreachChannel}
                 />
               )}
             </div>

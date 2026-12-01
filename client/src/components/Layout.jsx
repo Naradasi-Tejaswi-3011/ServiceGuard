@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Menu } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import ResponsibleAIBadge from './ResponsibleAIBadge';
@@ -10,7 +10,7 @@ const PAGE_TITLES = [
   ['/recovery', 'Recovery Dashboard'],
   ['/model', 'Model & Data'],
   ['/settings', 'Settings & Governance'],
-  ['/demo', 'Pitch Calculator'],
+  ['/demo', 'Decision Scenarios'],
 ];
 
 export default function Layout({ children }) {
@@ -46,22 +46,11 @@ export default function Layout({ children }) {
           <div className="flex items-center gap-3">
             <span className="sg-topbar__state">
               <span className="sg-topbar__state-dot" aria-hidden="true" />
-              Prototype data
+              Service workspace
             </span>
             <ResponsibleAIBadge className="hidden sm:inline-flex" />
           </div>
         </header>
-
-        <div
-          role="status"
-          className="sg-demo-banner sticky top-14 z-10 border-b px-4 py-2 sm:px-6"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
-          <strong>Prototype mode</strong>
-          <p>
-            Risk scoring is fitted from labeled customer records. Synthetic-data metrics are illustrative only; outreach, campaign outcomes, and recovery figures are simulated, and no real messages are sent.
-          </p>
-        </div>
 
         {/* Main workspace content */}
         <main className="sg-main flex-1 p-4 sm:p-6 lg:p-7 max-w-[1600px] w-full mx-auto">

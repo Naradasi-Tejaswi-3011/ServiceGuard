@@ -43,6 +43,24 @@ const campaignSchema = new mongoose.Schema({
     default: 100,
     min: 0,
   },
+  controlPercentage: {
+    type: Number,
+    default: 10,
+    min: 0,
+    max: 50,
+  },
+  bookingAttributionDays: {
+    type: Number,
+    default: 14,
+    min: 1,
+    max: 90,
+  },
+  serviceAttributionDays: {
+    type: Number,
+    default: 30,
+    min: 1,
+    max: 90,
+  },
   dealershipId: {
     type: String,
     default: 'ALL',
@@ -72,6 +90,16 @@ const campaignSchema = new mongoose.Schema({
     min: 0,
   },
   totalSent: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
+  treatmentCount: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
+  controlCount: {
     type: Number,
     default: 0,
     min: 0,

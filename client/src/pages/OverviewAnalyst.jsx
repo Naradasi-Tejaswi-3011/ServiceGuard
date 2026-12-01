@@ -13,7 +13,7 @@ import { formatNumber, formatCompactCurrency } from '../utils/formatters';
  */
 export default function OverviewAnalyst() {
   const navigate = useNavigate();
-  const { data: overview, loading } = useApi(() => analyticsService.getOverview(), []);
+  const { data: overview, loading, error, refetch } = useApi(() => analyticsService.getOverview(), []);
 
   const kpis = overview?.kpis || overview || {};
   const totalCustomers = kpis.totalCustomers ?? 0;
@@ -31,9 +31,22 @@ export default function OverviewAnalyst() {
 		  Analytics & Insights
 		</h1>
 		<p className="text-lg text-slate-600">
-		  Investigate customer patterns. Evaluate model performance. Measure campaign ROI.
+		  Investigate defection-risk patterns, evaluate model performance, and review campaign outcomes.
 		</p>
 	  </div>
+
+	  {error && (
+		<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
+		  <span>{error}</span>
+		  <button
+			type="button"
+			onClick={refetch}
+			className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+		  >
+			Retry
+		  </button>
+		</div>
+	  )}
 
 	  {/* 4 Analysis-Focused KPIs */}
 	  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -53,7 +66,7 @@ export default function OverviewAnalyst() {
 		<div className="bg-white rounded-xl border border-purple-200 p-5 shadow-sm">
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
-			  <h3 className="text-xs font-semibold text-slate-500 mb-2">AT-RISK SEGMENT</h3>
+			  <h3 className="text-xs font-semibold text-slate-500 mb-2">DEFECTION-RISK COHORT</h3>
 			  <div className="text-3xl font-bold text-purple-600">{formatNumber(atRiskCustomers)}</div>
 			  <p className="text-xs text-slate-500 mt-1">
 				{totalCustomers > 0 ? Math.round((atRiskCustomers / totalCustomers) * 100) : 0}% of dataset
@@ -81,11 +94,11 @@ export default function OverviewAnalyst() {
 		<div className="bg-white rounded-xl border border-green-200 p-5 shadow-sm">
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
-			  <h3 className="text-xs font-semibold text-slate-500 mb-2">RECOVERY IMPACT</h3>
+			  <h3 className="text-xs font-semibold text-slate-500 mb-2">SIMULATED GROSS SERVICE REVENUE</h3>
 			  <div className="text-3xl font-bold text-green-600">
 				{formatCompactCurrency(revenueRecovered)}
 			  </div>
-			  <p className="text-xs text-slate-500 mt-1">From interventions</p>
+			  <p className="text-xs text-slate-500 mt-1">Attributed in simulation only</p>
 			</div>
 			<Zap className="w-6 h-6 text-green-400" />
 		  </div>
@@ -166,20 +179,20 @@ export default function OverviewAnalyst() {
 		  </button>
 		</div>
 
-		{/* Customer Profiles */}
+		{/* Data Dictionary */}
 		<div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl border border-blue-200 p-6">
 		  <div className="flex items-center gap-3 mb-4">
 			<Database className="w-6 h-6 text-blue-600" />
-			<h3 className="text-lg font-semibold text-slate-900">Customer Profiles</h3>
+			<h3 className="text-lg font-semibold text-slate-900">Data Dictionary</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			Browse individual customer records. Understand profiles, behaviors, risk drivers, service patterns.
+			Review the meaning and structure of the customer, vehicle, service, and outcome data used in analysis.
 		  </p>
 		  <button
-			onClick={() => navigate('/retention')}
+			onClick={() => navigate('/settings')}
 			className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
 		  >
-			<span>Search Profiles</span>
+			<span>Open Data Dictionary</span>
 			<ArrowRight className="w-4 h-4" />
 		  </button>
 		</div>

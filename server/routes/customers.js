@@ -5,7 +5,10 @@ const { ROLES } = require('../config/constants');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(
+  protect,
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ADVISOR)
+);
 
 router.get('/', customerController.getCustomers);
 router.get('/export', customerController.exportCSV);
@@ -17,7 +20,7 @@ router.get('/:id/recommendations', customerController.getRecommendations);
 router.get('/:id/outreach-preview', customerController.getOutreachPreview);
 router.post(
   '/:id/suppress',
-  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ADVISOR),
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER),
   customerController.suppress
 );
 

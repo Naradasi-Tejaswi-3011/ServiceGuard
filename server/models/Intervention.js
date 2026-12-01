@@ -89,6 +89,10 @@ const interventionSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    outreachDraft: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     alternativeActions: {
       type: [mongoose.Schema.Types.Mixed],
       default: [],

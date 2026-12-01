@@ -20,12 +20,21 @@ export default function InterventionCard({
 
   const cost = intervention.cost ?? intervention.offerCost ?? 0;
   const incrementalProb = normalizeScorePercent(
-    intervention.incrementalProbability ?? intervention.upliftProbability ?? intervention.uplift ?? 0
+    intervention.incrementalRecoveryProbability ??
+      intervention.incrementalProbability ??
+      intervention.upliftProbability ??
+      intervention.uplift ??
+      0
   );
   const expectedValue =
-    intervention.expectedValue ?? intervention.expectedNetValue ?? intervention.netValue ?? 0;
+    intervention.expectedValueAfterCost ??
+    intervention.expectedValue ??
+    intervention.expectedNetValue ??
+    intervention.netValue ??
+    0;
   const channel = intervention.channel || intervention.recommendedChannel || 'WhatsApp';
   const reason =
+    intervention.recommendedReason ||
     intervention.reason ||
     intervention.rationale ||
     intervention.explanation ||
@@ -89,7 +98,7 @@ export default function InterventionCard({
           <p className="text-sm font-semibold text-slate-800 tabular-nums">{formatCurrency(cost)}</p>
         </div>
         <div>
-          <p className="text-[11px] text-slate-500">Uplift Prob.</p>
+          <p className="text-[11px] text-slate-500">Assumed incremental lift</p>
           <p className="text-sm font-semibold text-[#3b82f6] tabular-nums inline-flex items-center gap-0.5">
             +{formatPercent(incrementalProb)}
             <ArrowUpRight className="w-3 h-3" />

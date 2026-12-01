@@ -6,15 +6,14 @@ const Campaign = require('../models/Campaign');
 const Intervention = require('../models/Intervention');
 const Dealership = require('../models/Dealership');
 const ModelRun = require('../models/ModelRun');
+const User = require('../models/User');
+const { ROLES } = require('../config/constants');
+const {
+  getDealershipScopeFilter,
+  isDealershipScopedRole,
+} = require('../utils/dealershipScope');
 
-const buildDealershipMatch = (query) => {
-  if (query.dealershipId && query.dealershipId !== 'ALL') {
-    return { dealershipId: query.dealershipId };
-  }
-  return {};
-};
-
-const computeOverviewMetrics = async (dealershipFilter = {}) => {
+const computeOverviewMetrics = async (dealershipFilter = {}, user) => {
   const [
     totalCustomers,
     totalVehicles,
@@ -96,7 +95,13 @@ const computeOverviewMetrics = async (dealershipFilter = {}) => {
       },
     ]),
     Campaign.countDocuments({
-      ...(dealershipFilter.dealershipId ? { dealershipId: { $in: [dealershipFilter.dealershipId, 'ALL'] } } : {}),
+      ...(dealershipFilter.dealershipId
+        ? {
+            dealershipId: isDealershipScopedRole(user)
+              ? dealershipFilter.dealershipId
+              : { $in: [dealershipFilter.dealershipId, 'ALL'] },
+          }
+        : {}),
       status: { $in: ['Active', 'Scheduled'] },
     }),
     Intervention.countDocuments({
@@ -178,6 +183,8 @@ const computeOverviewMetrics = async (dealershipFilter = {}) => {
   return {
     totalCustomers,
     totalVehicles,
+    dealershipCount: dealerships.length,
+    atRiskCustomers: riskMap.High + riskMap.Medium,
     highRiskCount: riskMap.High,
     mediumRiskCount: riskMap.Medium,
     lowRiskCount: riskMap.Low,
@@ -215,11 +222,16 @@ const computeOverviewMetrics = async (dealershipFilter = {}) => {
 
 const getOverview = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
-    const overview = await computeOverviewMetrics(filter);
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
+    const overview = await computeOverviewMetrics(filter, req.user);
+    const userCount =
+      req.user?.role === ROLES.ADMIN ? await User.countDocuments() : undefined;
     return res.status(200).json({
       success: true,
-      data: overview,
+      data: {
+        ...overview,
+        ...(userCount !== undefined ? { userCount } : {}),
+      },
     });
   } catch (err) {
     return next(err);
@@ -228,7 +240,7 @@ const getOverview = async (req, res, next) => {
 
 const getRetention = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
 
     const [monthlyServices, appointmentBreakdown, segmentRetention, statusCounts] =
       await Promise.all([
@@ -352,7 +364,7 @@ const getRetention = async (req, res, next) => {
 
 const getRevenue = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
 
     const [monthlyRevenue, vehicleSegmentRevenue, dealershipRevenue, totals] =
       await Promise.all([
@@ -463,10 +475,12 @@ const getRevenue = async (req, res, next) => {
 
 const getCampaigns = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
-    const campaignMatch = filter.dealershipId
-      ? { dealershipId: { $in: [filter.dealershipId, 'ALL'] } }
-      : {};
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
+    const campaignMatch = isDealershipScopedRole(req.user)
+      ? filter
+      : filter.dealershipId
+        ? { dealershipId: { $in: [filter.dealershipId, 'ALL'] } }
+        : {};
 
     const [campaigns, channelAgg, typeAgg] = await Promise.all([
       Campaign.find(campaignMatch).sort({ sendDate: -1 }).lean(),
@@ -587,9 +601,9 @@ const getModel = async (req, res, next) => {
 
 const exportData = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
     const format = (req.query.format || 'json').toLowerCase();
-    const overview = await computeOverviewMetrics(filter);
+    const overview = await computeOverviewMetrics(filter, req.user);
 
     if (format === 'csv') {
       const rows = overview.dealershipBreakdown.map((d) => ({

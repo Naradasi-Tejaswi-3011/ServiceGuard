@@ -53,7 +53,7 @@ const customerService = {
   },
 
   async getCustomer360(id) {
-    const response = await api.get(`/customers/${id}`);
+    const response = await api.get(`/customers/${id}/360`);
     return unwrapResponse(response);
   },
 

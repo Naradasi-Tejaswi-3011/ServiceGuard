@@ -24,7 +24,18 @@ router.use('/recovery', recoveryRoutes);
 router.use('/data', dataRoutes);
 router.use('/dealerships', dealershipRoutes);
 
-router.get('/settings', protect, settingsController.getSettings);
+router.get(
+  '/settings',
+  protect,
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ANALYST),
+  settingsController.getSettings
+);
+router.get(
+  '/settings/audit-logs',
+  protect,
+  requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER, ROLES.ANALYST),
+  settingsController.getAuditLogs
+);
 router.put(
   '/settings',
   protect,

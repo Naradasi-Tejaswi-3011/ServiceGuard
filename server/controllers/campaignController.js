@@ -1,14 +1,21 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const Campaign = require('../models/Campaign');
 const CampaignResponse = require('../models/CampaignResponse');
 const Customer = require('../models/Customer');
 const Vehicle = require('../models/Vehicle');
+const Appointment = require('../models/Appointment');
 const Intervention = require('../models/Intervention');
 const AuditLog = require('../models/AuditLog');
 const recoverySimulator = require('../services/recoverySimulator');
+const { getSettingsConfig } = require('../services/settingsConfig');
 const {
-  OFFER_COSTS,
+  getAssignedDealershipId,
+  getDealershipScopeFilter,
+  isDealershipScopedRole,
+} = require('../utils/dealershipScope');
+const {
   CAMPAIGN_TYPES,
   CHANNEL_TYPES,
   RISK_BAND_VALUES,
@@ -37,10 +44,66 @@ const normalizeChannel = (value) => {
 const getTargetLimit = (value) =>
   Math.min(500, Math.max(10, parseInt(value, 10) || 150));
 
-const findCampaignByIdentifier = async (identifier) => {
-  let campaign = await Campaign.findOne({ campaignId: identifier });
+const getStablePercentile = (campaignId, customerId) => {
+  const hash = crypto
+    .createHash('sha256')
+    .update(`${campaignId}:${customerId}`)
+    .digest();
+  return (hash.readUInt32BE(0) / 0x100000000) * 100;
+};
+
+const getEligibleAudience = async (targetQuery, targetLimit) => {
+  const customers = await Customer.find(targetQuery)
+    .sort({ riskScore: -1, customerId: 1 })
+    .lean();
+  const customerIds = customers.map((customer) => customer.customerId);
+  const now = new Date();
+  const bookedCustomers = customerIds.length
+    ? await Appointment.distinct('customerId', {
+        customerId: { $in: customerIds },
+        appointmentStatus: 'Booked',
+        scheduledDate: { $gte: now },
+      })
+    : [];
+  const bookedSet = new Set(bookedCustomers);
+  const contactable = customers.filter(
+    (customer) => customer.marketingConsent === true && customer.optOut === false
+  );
+  const negativeResponseRisk = contactable.filter(
+    (customer) => customer.upliftSegment === 'Negative-response risk'
+  );
+  const negativeSet = new Set(negativeResponseRisk.map((customer) => customer.customerId));
+  const eligible = contactable.filter(
+    (customer) => !bookedSet.has(customer.customerId) && !negativeSet.has(customer.customerId)
+  );
+  const consentExcluded = customers.filter(
+    (customer) => customer.marketingConsent !== true
+  ).length;
+  const optOutExcluded = customers.filter(
+    (customer) => customer.marketingConsent === true && customer.optOut !== false
+  ).length;
+  const alreadyBookedExcluded = contactable.filter((customer) =>
+    bookedSet.has(customer.customerId)
+  ).length;
+
+  return {
+    customers,
+    eligible,
+    selected: eligible.slice(0, targetLimit),
+    consentExcluded,
+    optOutExcluded,
+    alreadyBookedExcluded,
+    negativeResponseExcluded: negativeResponseRisk.filter(
+      (customer) => !bookedSet.has(customer.customerId)
+    ).length,
+  };
+};
+
+const findCampaignByIdentifier = async (identifier, user) => {
+  const scopeFilter = getDealershipScopeFilter(user);
+  let campaign = await Campaign.findOne({ ...scopeFilter, campaignId: identifier });
   if (!campaign && mongoose.Types.ObjectId.isValid(identifier)) {
-    campaign = await Campaign.findById(identifier);
+    campaign = await Campaign.findOne({ ...scopeFilter, _id: identifier });
   }
   return campaign;
 };
@@ -63,9 +126,13 @@ const getCampaigns = async (req, res, next) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const skip = (page - 1) * limit;
 
-    const filter = {};
-    if (req.query.dealershipId && req.query.dealershipId !== 'ALL') {
-      filter.dealershipId = { $in: [req.query.dealershipId, 'ALL'] };
+    const dealershipFilter = getDealershipScopeFilter(
+      req.user,
+      req.query.dealershipId
+    );
+    const filter = { ...dealershipFilter };
+    if (filter.dealershipId && !isDealershipScopedRole(req.user)) {
+      filter.dealershipId = { $in: [filter.dealershipId, 'ALL'] };
     }
     if (req.query.status && req.query.status !== 'ALL') {
       filter.status = req.query.status;
@@ -115,43 +182,65 @@ const getCampaigns = async (req, res, next) => {
 
 const previewCampaignAudience = async (req, res, next) => {
   try {
-    const targetQuery = {};
     const dealershipId = normalizeAll(req.query.dealershipId);
     const targetRiskBand = normalizeAll(req.query.targetRiskBand || req.query.riskBand);
     const targetSegment = normalizeAll(req.query.targetSegment || req.query.segment);
     const targetLimit = getTargetLimit(req.query.limit);
 
-    if (dealershipId !== 'ALL') targetQuery.dealershipId = dealershipId;
+    const targetQuery = getDealershipScopeFilter(req.user, dealershipId);
     if (targetRiskBand !== 'ALL') targetQuery.riskBand = targetRiskBand;
     if (targetSegment !== 'ALL') targetQuery.customerSegment = targetSegment;
 
-    const eligibleQuery = {
-      ...targetQuery,
-      marketingConsent: true,
-      optOut: false,
-    };
-
-    const [totalInScope, eligible, consentExcluded, optOutExcluded] = await Promise.all([
-      Customer.countDocuments(targetQuery),
-      Customer.countDocuments(eligibleQuery),
-      Customer.countDocuments({ ...targetQuery, marketingConsent: { $ne: true } }),
-      Customer.countDocuments({
-        ...targetQuery,
-        marketingConsent: true,
-        optOut: { $ne: false },
-      }),
-    ]);
+    const audience = await getEligibleAudience(targetQuery, targetLimit);
+    const selected = audience.selected;
 
     return res.status(200).json({
       success: true,
       data: {
-        totalInScope,
-        eligible,
-        selectedForSimulation: Math.min(eligible, targetLimit),
+        totalInScope: audience.customers.length,
+        eligible: audience.eligible.length,
+        selectedForSimulation: selected.length,
         targetLimit,
-        consentExcluded,
-        optOutExcluded,
-        excludedCount: totalInScope - eligible,
+        consentExcluded: audience.consentExcluded,
+        optOutExcluded: audience.optOutExcluded,
+        alreadyBookedExcluded: audience.alreadyBookedExcluded,
+        negativeResponseExcluded: audience.negativeResponseExcluded,
+        revenueAtRiskInAudience: Math.round(
+          selected.reduce((sum, customer) => sum + Number(customer.revenueAtRisk || 0), 0)
+        ),
+        averageRevenueAtRisk:
+          selected.length > 0
+            ? Math.round(
+                selected.reduce(
+                  (sum, customer) => sum + Number(customer.revenueAtRisk || 0),
+                  0
+                ) / selected.length
+              )
+            : 0,
+        highRiskCount: selected.filter((customer) => customer.riskBand === 'High').length,
+        highRiskShare:
+          selected.length > 0
+            ? Number(
+                (
+                  (selected.filter((customer) => customer.riskBand === 'High').length /
+                    selected.length) *
+                  100
+                ).toFixed(1)
+              )
+            : 0,
+        consentCoverage:
+          audience.customers.length > 0
+            ? Number(
+                (
+                  (audience.customers.filter(
+                    (customer) => customer.marketingConsent === true
+                  ).length /
+                    audience.customers.length) *
+                  100
+                ).toFixed(1)
+              )
+            : null,
+        excludedCount: audience.customers.length - audience.eligible.length,
         filters: {
           dealershipId,
           targetRiskBand,
@@ -171,12 +260,15 @@ const createCampaign = async (req, res, next) => {
       offerType,
       sendDate,
       costPerContact,
+      controlPercentage,
+      bookingAttributionDays,
+      serviceAttributionDays,
       status,
     } = req.body;
     const campaignType = req.body.campaignType || req.body.type;
     const channel = normalizeChannel(req.body.channel);
     const targetCriteria = req.body.targetCriteria || {};
-    const dealershipId = normalizeAll(
+    let dealershipId = normalizeAll(
       req.body.dealershipId || req.body.dealership || targetCriteria.dealership
     );
     const targetSegment = normalizeAll(
@@ -191,6 +283,16 @@ const createCampaign = async (req, res, next) => {
         success: false,
         message: 'name, campaignType, channel, and offerType are required.',
       });
+    }
+    if (isDealershipScopedRole(req.user)) {
+      const assignedDealershipId = getAssignedDealershipId(req.user);
+      if (!assignedDealershipId) {
+        return res.status(403).json({
+          success: false,
+          message: 'A dealership must be assigned before creating campaigns.',
+        });
+      }
+      dealershipId = assignedDealershipId;
     }
     if (!CAMPAIGN_TYPES.includes(campaignType)) {
       return res.status(400).json({
@@ -216,6 +318,39 @@ const createCampaign = async (req, res, next) => {
         message: `Invalid targetSegment. Choose ALL or one of: ${CUSTOMER_SEGMENTS.join(', ')}.`,
       });
     }
+    const normalizedControlPercentage = Number(controlPercentage ?? 10);
+    const normalizedCostPerContact = Number(costPerContact ?? 120);
+    const normalizedBookingAttributionDays = Number(bookingAttributionDays ?? 14);
+    const normalizedServiceAttributionDays = Number(serviceAttributionDays ?? 30);
+    if (!Number.isFinite(normalizedCostPerContact) || normalizedCostPerContact < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'costPerContact must be a non-negative number.',
+      });
+    }
+    if (
+      !Number.isFinite(normalizedControlPercentage) ||
+      normalizedControlPercentage < 0 ||
+      normalizedControlPercentage > 50
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'controlPercentage must be between 0 and 50.',
+      });
+    }
+    if (
+      !Number.isInteger(normalizedBookingAttributionDays) ||
+      normalizedBookingAttributionDays < 1 ||
+      normalizedBookingAttributionDays > 90 ||
+      !Number.isInteger(normalizedServiceAttributionDays) ||
+      normalizedServiceAttributionDays < 1 ||
+      normalizedServiceAttributionDays > 90
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Attribution windows must be whole numbers between 1 and 90 days.',
+      });
+    }
 
     const campaign = await Campaign.create({
       campaignId: `CMP-${uuidv4().slice(0, 6).toUpperCase()}`,
@@ -224,7 +359,10 @@ const createCampaign = async (req, res, next) => {
       channel,
       offerType,
       sendDate: sendDate ? new Date(sendDate) : new Date(),
-      costPerContact: Number(costPerContact ?? 120),
+      costPerContact: normalizedCostPerContact,
+      controlPercentage: normalizedControlPercentage,
+      bookingAttributionDays: normalizedBookingAttributionDays,
+      serviceAttributionDays: normalizedServiceAttributionDays,
       dealershipId,
       targetSegment,
       targetRiskBand,
@@ -255,7 +393,7 @@ const createCampaign = async (req, res, next) => {
 
 const getCampaign = async (req, res, next) => {
   try {
-    const campaign = await findCampaignByIdentifier(req.params.id);
+    const campaign = await findCampaignByIdentifier(req.params.id, req.user);
     if (!campaign) {
       return res.status(404).json({
         success: false,
@@ -273,7 +411,7 @@ const getCampaign = async (req, res, next) => {
 
 const launchCampaign = async (req, res, next) => {
   try {
-    const campaign = await findCampaignByIdentifier(req.params.id);
+    const campaign = await findCampaignByIdentifier(req.params.id, req.user);
     if (!campaign) {
       return res.status(404).json({
         success: false,
@@ -297,10 +435,8 @@ const launchCampaign = async (req, res, next) => {
       targetQuery.riskBand = campaign.targetRiskBand;
     }
 
-    const targets = await Customer.find(targetQuery)
-      .sort({ riskScore: -1 })
-      .limit(maxTargets)
-      .lean();
+    const audience = await getEligibleAudience(targetQuery, maxTargets);
+    const targets = audience.selected;
 
     if (targets.length === 0) {
       return res.status(409).json({
@@ -319,7 +455,10 @@ const launchCampaign = async (req, res, next) => {
     }
 
     const customerIds = targets.map((t) => t.customerId);
-    const vehicles = await Vehicle.find({ customerId: { $in: customerIds } }).lean();
+    const [vehicles, settings] = await Promise.all([
+      Vehicle.find({ customerId: { $in: customerIds } }).lean(),
+      getSettingsConfig(),
+    ]);
     const vehicleByCustomer = new Map();
     vehicles.forEach((v) => {
       if (!vehicleByCustomer.has(v.customerId)) vehicleByCustomer.set(v.customerId, v);
@@ -329,7 +468,8 @@ const launchCampaign = async (req, res, next) => {
       campaign.offerType,
       campaign.channel
     );
-    const offerCost = OFFER_COSTS[interventionType] ?? campaign.costPerContact ?? 100;
+    const offerCost =
+      settings.offerCosts[interventionType] ?? campaign.costPerContact ?? 100;
     const now = new Date();
 
     const responseDocs = [];
@@ -342,10 +482,16 @@ const launchCampaign = async (req, res, next) => {
     let booked = 0;
     let completed = 0;
     let revenueRecovered = 0;
+    let treatmentCount = 0;
+    let controlCount = 0;
 
     targets.forEach((customer, idx) => {
       const vehicle = vehicleByCustomer.get(customer.customerId) || null;
-      const isControl = idx % 10 === 0;
+      const isControl =
+        getStablePercentile(campaign.campaignId, customer.customerId) <
+        Number(campaign.controlPercentage ?? 10);
+      if (isControl) controlCount += 1;
+      else treatmentCount += 1;
       const baselineProb = Math.max(0.06, Math.min(0.42, (1 - (customer.riskScore || 0.5)) * 0.45));
       const incrementalProb = 0.22;
 
@@ -391,9 +537,9 @@ const launchCampaign = async (req, res, next) => {
       if (sim.delivered) delivered += 1;
       if (wasOpened) opened += 1;
       if (wasClicked) clicked += 1;
-      if (sim.booked) booked += 1;
-      if (sim.completed) completed += 1;
-      revenueRecovered += sim.revenueRecovered;
+      if (sim.booked && !isControl) booked += 1;
+      if (sim.completed && !isControl) completed += 1;
+      if (!isControl) revenueRecovered += sim.revenueRecovered;
 
       responseDocs.push({
         responseId: `RSP-${uuidv4().slice(0, 8).toUpperCase()}`,
@@ -407,7 +553,12 @@ const launchCampaign = async (req, res, next) => {
         appointmentBooked: sim.booked,
         serviceCompleted: sim.completed,
         revenueAttributed: sim.revenueRecovered,
-        responseWindowDays: sim.booked ? (idx % 7) + 1 : 0,
+        controlAssignment: isControl ? 'Holdout Control' : 'Treatment',
+        bookingAttributionDays: campaign.bookingAttributionDays || 14,
+        serviceAttributionDays: campaign.serviceAttributionDays || 30,
+        responseWindowDays: sim.booked
+          ? (idx % Math.min(7, campaign.bookingAttributionDays || 14)) + 1
+          : 0,
       });
 
       if (sim.completed) {
@@ -434,7 +585,8 @@ const launchCampaign = async (req, res, next) => {
     }
 
     const totalTargeted = targets.length;
-    const totalCost = totalTargeted * (campaign.costPerContact || 100);
+    const totalCost =
+      treatmentCount * ((campaign.costPerContact ?? 100) + offerCost);
 
     const beforeState = {
       status: campaign.status,
@@ -445,7 +597,9 @@ const launchCampaign = async (req, res, next) => {
     campaign.status = 'Active';
     campaign.sendDate = now;
     campaign.totalTargeted += totalTargeted;
-    campaign.totalSent += totalTargeted;
+    campaign.totalSent += treatmentCount;
+    campaign.treatmentCount += treatmentCount;
+    campaign.controlCount += controlCount;
     campaign.delivered += delivered;
     campaign.opened += opened;
     campaign.clicked += clicked;
@@ -481,6 +635,8 @@ const launchCampaign = async (req, res, next) => {
         campaign,
         runSummary: {
           targeted: totalTargeted,
+          treatment: treatmentCount,
+          control: controlCount,
           delivered,
           opened,
           clicked,
@@ -498,7 +654,7 @@ const launchCampaign = async (req, res, next) => {
 
 const getCampaignPerformance = async (req, res, next) => {
   try {
-    const campaign = await findCampaignByIdentifier(req.params.id);
+    const campaign = await findCampaignByIdentifier(req.params.id, req.user);
     if (!campaign) {
       return res.status(404).json({
         success: false,
@@ -570,7 +726,7 @@ const getCampaignPerformance = async (req, res, next) => {
 
 const getCampaignResponses = async (req, res, next) => {
   try {
-    const campaign = await findCampaignByIdentifier(req.params.id);
+    const campaign = await findCampaignByIdentifier(req.params.id, req.user);
     if (!campaign) {
       return res.status(404).json({
         success: false,

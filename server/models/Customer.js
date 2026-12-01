@@ -71,6 +71,10 @@ const customerSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    manualSuppression: {
+      type: Boolean,
+      default: false,
+    },
     lifetimeValue: {
       type: Number,
       default: 0,

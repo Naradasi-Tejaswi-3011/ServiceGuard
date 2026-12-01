@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { CONTROL_ASSIGNMENTS } = require('../config/constants');
 
 const campaignResponseSchema = new mongoose.Schema({
   responseId: {
@@ -17,6 +18,24 @@ const campaignResponseSchema = new mongoose.Schema({
     type: String,
     required: true,
     index: true,
+  },
+  controlAssignment: {
+    type: String,
+    enum: CONTROL_ASSIGNMENTS,
+    default: 'Treatment',
+    index: true,
+  },
+  bookingAttributionDays: {
+    type: Number,
+    default: 14,
+    min: 1,
+    max: 90,
+  },
+  serviceAttributionDays: {
+    type: Number,
+    default: 30,
+    min: 1,
+    max: 90,
   },
   sentDate: {
     type: Date,

@@ -13,21 +13,23 @@ const logisticRiskTrainer = require('../services/logisticRiskTrainer');
 const revenueEngine = require('../services/revenueEngine');
 const recommendationEngine = require('../services/recommendationEngine');
 const outreachEngine = require('../services/outreachEngine');
+const { getSettingsConfig } = require('../services/settingsConfig');
+const { getDealershipScopeFilter } = require('../utils/dealershipScope');
 
-const findCustomerByIdentifier = async (identifier) => {
-  let customer = await Customer.findOne({ customerId: identifier });
+const findCustomerByIdentifier = async (identifier, user) => {
+  const scopeFilter = getDealershipScopeFilter(user);
+  let customer = await Customer.findOne({ ...scopeFilter, customerId: identifier });
   if (!customer && mongoose.Types.ObjectId.isValid(identifier)) {
-    customer = await Customer.findById(identifier);
+    customer = await Customer.findOne({ ...scopeFilter, _id: identifier });
   }
   return customer;
 };
 
-const buildCustomerFilter = (query) => {
-  const filter = {};
-  const dealershipId = query.dealershipId || query.dealership;
-  if (dealershipId && dealershipId !== 'ALL') {
-    filter.dealershipId = dealershipId;
-  }
+const buildCustomerFilter = (query, user) => {
+  const filter = getDealershipScopeFilter(
+    user,
+    query.dealershipId || query.dealership
+  );
   if (query.riskBand && query.riskBand !== 'ALL') {
     filter.riskBand = query.riskBand;
   }
@@ -107,7 +109,7 @@ const getCustomers = async (req, res, next) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const skip = (page - 1) * limit;
 
-    const filter = buildCustomerFilter(req.query);
+    const filter = buildCustomerFilter(req.query, req.user);
     const summaryFilter = { ...filter };
     delete summaryFilter.riskBand;
     const sortField = req.query.sortBy || 'riskScore';
@@ -252,7 +254,7 @@ const getCustomers = async (req, res, next) => {
 
 const getCustomer = async (req, res, next) => {
   try {
-    const customer = await findCustomerByIdentifier(req.params.id);
+    const customer = await findCustomerByIdentifier(req.params.id, req.user);
     if (!customer) {
       return res.status(404).json({
         success: false,
@@ -276,7 +278,7 @@ const getCustomer = async (req, res, next) => {
 
 const getCustomer360 = async (req, res, next) => {
   try {
-    const customer = await findCustomerByIdentifier(req.params.id);
+    const customer = await findCustomerByIdentifier(req.params.id, req.user);
     if (!customer) {
       return res.status(404).json({
         success: false,
@@ -285,10 +287,11 @@ const getCustomer360 = async (req, res, next) => {
     }
 
     const customerObj = customer.toObject();
-    const [context, dealership, modelArtifact] = await Promise.all([
+    const [context, dealership, modelArtifact, settings] = await Promise.all([
       loadCustomerContext(customerObj.customerId),
       Dealership.findOne({ dealershipId: customerObj.dealershipId }).lean(),
       logisticRiskTrainer.getLatestArtifact(customerObj.dataOrigin || 'unknown'),
+      getSettingsConfig(),
     ]);
 
     const riskAnalysis = riskEngine.scoreCustomer(
@@ -314,7 +317,8 @@ const getCustomer360 = async (req, res, next) => {
       context.serviceOrders,
       context.appointments,
       context.campaignResponses,
-      revenueAnalysis
+      revenueAnalysis,
+      settings
     );
 
     const outreachPreview = outreachEngine.generateMessage(
@@ -348,7 +352,7 @@ const getCustomer360 = async (req, res, next) => {
 
 const getRisk = async (req, res, next) => {
   try {
-    const customer = await findCustomerByIdentifier(req.params.id);
+    const customer = await findCustomerByIdentifier(req.params.id, req.user);
     if (!customer) {
       return res.status(404).json({
         success: false,
@@ -382,7 +386,7 @@ const getRisk = async (req, res, next) => {
 
 const getRevenueAtRisk = async (req, res, next) => {
   try {
-    const customer = await findCustomerByIdentifier(req.params.id);
+    const customer = await findCustomerByIdentifier(req.params.id, req.user);
     if (!customer) {
       return res.status(404).json({
         success: false,
@@ -409,7 +413,7 @@ const getRevenueAtRisk = async (req, res, next) => {
 
 const getRecommendations = async (req, res, next) => {
   try {
-    const customer = await findCustomerByIdentifier(req.params.id);
+    const customer = await findCustomerByIdentifier(req.params.id, req.user);
     if (!customer) {
       return res.status(404).json({
         success: false,
@@ -417,13 +421,18 @@ const getRecommendations = async (req, res, next) => {
       });
     }
 
-    const context = await loadCustomerContext(customer.customerId);
+    const [context, settings] = await Promise.all([
+      loadCustomerContext(customer.customerId),
+      getSettingsConfig(),
+    ]);
     const evaluation = recommendationEngine.evaluateCustomer(
       customer.toObject(),
       context.primaryVehicle,
       context.serviceOrders,
       context.appointments,
-      context.campaignResponses
+      context.campaignResponses,
+      null,
+      settings
     );
 
     return res.status(200).json({
@@ -441,7 +450,7 @@ const getRecommendations = async (req, res, next) => {
 
 const getOutreachPreview = async (req, res, next) => {
   try {
-    const customer = await findCustomerByIdentifier(req.params.id);
+    const customer = await findCustomerByIdentifier(req.params.id, req.user);
     if (!customer) {
       return res.status(404).json({
         success: false,
@@ -449,9 +458,10 @@ const getOutreachPreview = async (req, res, next) => {
       });
     }
 
-    const [context, dealership] = await Promise.all([
+    const [context, dealership, settings] = await Promise.all([
       loadCustomerContext(customer.customerId),
       Dealership.findOne({ dealershipId: customer.dealershipId }).lean(),
+      getSettingsConfig(),
     ]);
 
     const evaluation = recommendationEngine.evaluateCustomer(
@@ -459,7 +469,9 @@ const getOutreachPreview = async (req, res, next) => {
       context.primaryVehicle,
       context.serviceOrders,
       context.appointments,
-      context.campaignResponses
+      context.campaignResponses,
+      null,
+      settings
     );
 
     const requestedType = req.query.interventionType;
@@ -496,7 +508,7 @@ const getOutreachPreview = async (req, res, next) => {
 
 const suppress = async (req, res, next) => {
   try {
-    const customer = await findCustomerByIdentifier(req.params.id);
+    const customer = await findCustomerByIdentifier(req.params.id, req.user);
     if (!customer) {
       return res.status(404).json({
         success: false,
@@ -508,10 +520,12 @@ const suppress = async (req, res, next) => {
     const beforeState = {
       optOut: customer.optOut,
       marketingConsent: customer.marketingConsent,
+      manualSuppression: customer.manualSuppression,
     };
 
     customer.optOut = true;
     customer.marketingConsent = false;
+    customer.manualSuppression = true;
     await customer.save();
 
     await Intervention.updateMany(
@@ -535,7 +549,7 @@ const suppress = async (req, res, next) => {
       entityType: 'Customer',
       entityId: customer.customerId,
       beforeState,
-      afterState: { optOut: true, marketingConsent: false },
+      afterState: { optOut: true, marketingConsent: false, manualSuppression: true },
       reason,
       ipAddress: req.ip || '',
     });
@@ -552,7 +566,7 @@ const suppress = async (req, res, next) => {
 
 const exportCSV = async (req, res, next) => {
   try {
-    const filter = buildCustomerFilter(req.query);
+    const filter = buildCustomerFilter(req.query, req.user);
     const customers = await Customer.find(filter)
       .sort({ riskScore: -1, customerId: 1 })
       .limit(5000)

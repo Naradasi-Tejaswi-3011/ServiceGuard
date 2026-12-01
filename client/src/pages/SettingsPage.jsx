@@ -16,8 +16,10 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  UserPlus,
 } from 'lucide-react';
 import settingsService from '../services/settingsService';
+import authService from '../services/authService';
 import customerService from '../services/customerService';
 import { useToast } from '../context/ToastContext';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -26,9 +28,9 @@ import EmptyState from '../components/EmptyState';
 import {
   DATASET_SIZES,
   DEMO_SCENARIOS,
-  INTERVENTION_TYPES,
 } from '../utils/constants';
 import { formatDate, formatNumber } from '../utils/formatters';
+import { useAuth } from '../hooks/useAuth';
 
 const FALLBACK_DICTIONARY = [
   {
@@ -85,13 +87,25 @@ const FALLBACK_DICTIONARY = [
 
 export default function SettingsPage() {
   const navigate = useNavigate();
+  const { role, user } = useAuth();
   const { showSuccess, showError, showWarning } = useToast();
+  const canManageSettings = role === 'admin' || role === 'service_manager';
+  const canManageSampleData = role === 'admin';
 
   const [status, setStatus] = useState(null);
   const [dictionary, setDictionary] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [newUser, setNewUser] = useState({
+    name: '',
+    email: '',
+    password: '',
+    role: 'advisor',
+    dealershipId: 'DLR-HYD-01',
+  });
+  const [creatingUser, setCreatingUser] = useState(false);
 
   // Data management controls
   const [datasetSize, setDatasetSize] = useState('medium');
@@ -100,12 +114,7 @@ export default function SettingsPage() {
   const [mutatingData, setMutatingData] = useState(false);
 
   // Configuration state
-  const [offerCosts, setOfferCosts] = useState(() =>
-    INTERVENTION_TYPES.reduce((acc, item) => {
-      acc[item.value] = item.defaultCost;
-      return acc;
-    }, {})
-  );
+  const [offerCosts, setOfferCosts] = useState({});
   const [consentRules, setConsentRules] = useState({
     enforceOptIn: true,
     respectDndRegistry: true,
@@ -126,18 +135,25 @@ export default function SettingsPage() {
     setError(null);
     setStatus(null);
     try {
-      const [settingsRes, statusRes, dictRes, logsRes] = await Promise.all([
+      const [settingsRes, statusRes, dictRes, logsRes, usersRes] = await Promise.all([
         settingsService.getSettings().catch(() => null),
         settingsService.getStatus(),
         settingsService.getDictionary().catch(() => null),
         settingsService.getAuditLogs({ limit: 50 }).catch(() => []),
+        role === 'admin' ? authService.listUsers() : Promise.resolve({ users: [] }),
       ]);
 
       if (settingsRes?.offerCosts) {
-        setOfferCosts((prev) => ({ ...prev, ...settingsRes.offerCosts }));
+        setOfferCosts({ ...settingsRes.offerCosts });
+      } else if (dictRes?.offerCostsINR) {
+        setOfferCosts({ ...dictRes.offerCostsINR });
       }
       if (settingsRes?.consentRules) {
-        setConsentRules((prev) => ({ ...prev, ...settingsRes.consentRules }));
+        setConsentRules((prev) => ({
+          ...prev,
+          ...settingsRes.consentRules,
+          requireHumanApproval: true,
+        }));
       }
 
       setStatus(statusRes || {});
@@ -149,12 +165,16 @@ export default function SettingsPage() {
 
       const logsList = Array.isArray(logsRes) ? logsRes : logsRes?.logs || logsRes?.items || [];
       setAuditLogs(logsList.slice(0, 50));
+      if (!Array.isArray(usersRes?.users)) {
+        throw new Error('The user list response was invalid.');
+      }
+      setUsers(usersRes.users);
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Failed to load settings');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [role]);
 
   useEffect(() => {
     loadSettingsPage();
@@ -164,7 +184,7 @@ export default function SettingsPage() {
     setMutatingData(true);
     try {
       await settingsService.seedData({ size: datasetSize });
-      showSuccess(`Synthetic demo dataset (${datasetSize}) generated and its demonstration model trained.`);
+      showSuccess(`Sample dataset (${datasetSize}) generated and the model was trained.`);
       setSeedDialogOpen(false);
       await loadSettingsPage();
     } catch (err) {
@@ -178,7 +198,7 @@ export default function SettingsPage() {
     setMutatingData(true);
     try {
       await settingsService.resetData();
-      showSuccess('Synthetic dealership collections cleared.');
+      showSuccess('Sample operational records cleared.');
       setResetDialogOpen(false);
       await loadSettingsPage();
     } catch (err) {
@@ -205,17 +225,46 @@ export default function SettingsPage() {
     }
   };
 
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    setCreatingUser(true);
+    try {
+      const result = await authService.register({
+        ...newUser,
+        name: newUser.name.trim(),
+        email: newUser.email.trim(),
+        dealershipId: newUser.role === 'analyst' ? 'ALL' : newUser.dealershipId.trim(),
+      });
+      if (!result?.user?._id) {
+        throw new Error('The server did not confirm the new user account.');
+      }
+      showSuccess('User account created.');
+      setNewUser({
+        name: '',
+        email: '',
+        password: '',
+        role: 'advisor',
+        dealershipId: user?.dealershipId || 'DLR-HYD-01',
+      });
+      await loadSettingsPage();
+    } catch (err) {
+      showError(err?.response?.data?.message || err?.message || 'Failed to create user');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
   const handleViewScenario = async (scenario) => {
     setScenarioLoading(scenario.key);
     try {
-      const res = await customerService.getCustomers({ search: scenario.name }, 1, 1);
+      const res = await customerService.getCustomers({ search: scenario.customerId }, 1, 1);
       const match = (res?.items || res?.customers || [])[0];
       const matchId = match?._id || match?.id;
       if (matchId) {
         navigate(`/customers/${matchId}`);
       } else {
         showWarning(
-          `Scenario customer "${scenario.name}" not found. Click "Regenerate Data" above to seed demo scenarios.`
+          `Example customer "${scenario.name}" is not available in the current dataset.`
         );
       }
     } catch (err) {
@@ -276,10 +325,9 @@ export default function SettingsPage() {
       {/* Header */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Settings, Governance & Data Admin</h1>
+          <h1 className="text-xl font-bold text-slate-900">Settings, Governance & Data</h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500">
-            Manage synthetic dealership seeding, offer economics, consent rules, demo scenarios,
-            and audit logs.
+            Review data availability, operational rules, and recent audited actions.
           </p>
         </div>
 
@@ -310,13 +358,20 @@ export default function SettingsPage() {
         </div>
       )}
 
+      {role === 'analyst' && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-5 text-blue-900">
+          Analyst access is read-only: dataset status, audit history, and the data dictionary are available here.
+          User access, offer-cost and consent-governance settings, and sample-data controls are restricted.
+        </div>
+      )}
+
       {/* 1. Data Management Section */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-gray-100">
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 text-[#3b82f6]" />
             <h2 className="text-sm font-semibold text-slate-900">
-              Synthetic Dealership Data Management
+              Dataset Status
             </h2>
           </div>
 
@@ -325,7 +380,9 @@ export default function SettingsPage() {
             <span className={`px-2.5 py-0.5 rounded-full font-semibold border ${status?.isSeeded ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
               {status?.latestModelRun?.runDate
                 ? `Model run ${formatDate(status.latestModelRun.runDate, true)}`
-                : status?.isSeeded ? 'Data seeded · model not run' : 'No data seeded'}
+                : Number(status?.collections?.customers || 0) > 0
+                  ? 'Records available · model not run'
+                  : 'Waiting for customer records'}
             </span>
           </div>
         </div>
@@ -349,14 +406,21 @@ export default function SettingsPage() {
         </div>
 
         <p className="text-xs text-slate-600">
-          Current records — production: {status ? formatNumber(status.dataOriginCounts?.production ?? 0) : '—'}, synthetic: {status ? formatNumber(status.dataOriginCounts?.synthetic ?? 0) : '—'}, unknown origin: {status ? formatNumber(status.dataOriginCounts?.unknown ?? 0) : '—'}. Regenerating replaces the existing demo dataset; it does not create real dealership data.
+          Record sources — dealer data: {status ? formatNumber(status.dataOriginCounts?.production ?? 0) : '—'}, sample data: {status ? formatNumber(status.dataOriginCounts?.synthetic ?? 0) : '—'}, unverified source: {status ? formatNumber(status.dataOriginCounts?.unknown ?? 0) : '—'}.
         </p>
+        {Number(status?.collections?.customers || 0) === 0 && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            Customer records are not available yet. Ask your platform administrator to connect or load the dealership data source.
+          </p>
+        )}
 
-        {/* Size Selector + Actions */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-2">
+        {status?.sampleDataToolsEnabled && canManageSampleData && (
+        <div className="flex flex-col gap-3 border-t border-gray-100 pt-4">
+          <p className="text-xs font-medium text-slate-700">Sample dataset tools · available outside production only</p>
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="flex-1 max-w-md">
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Synthetic Cohort Size
+              Sample dataset size
             </label>
             <select
               value={datasetSize}
@@ -378,7 +442,7 @@ export default function SettingsPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-blue-700 shadow-sm"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Regenerate Data</span>
+              <span>Load Sample Records</span>
             </button>
 
             <button
@@ -387,19 +451,145 @@ export default function SettingsPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Reset Database</span>
+              <span>Clear Sample Records</span>
             </button>
           </div>
         </div>
+        </div>
+        )}
       </div>
 
-      {/* 2. Demo Scenarios Section */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+      {role === 'admin' && (
+        <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-5">
+          <div className="flex items-center gap-2 border-b border-gray-100 pb-3">
+            <UserPlus className="w-4 h-4 text-[#3b82f6]" />
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">User Access</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Create dealership accounts and review assigned roles. Passwords are never listed.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleCreateUser} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3 items-end">
+            <label className="text-xs font-medium text-slate-700">
+              Full name
+              <input
+                required
+                value={newUser.name}
+                onChange={(e) => setNewUser((prev) => ({ ...prev, name: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Work email
+              <input
+                required
+                type="email"
+                value={newUser.email}
+                onChange={(e) => setNewUser((prev) => ({ ...prev, email: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Temporary password
+              <input
+                required
+                type="password"
+                minLength={6}
+                autoComplete="new-password"
+                value={newUser.password}
+                onChange={(e) => setNewUser((prev) => ({ ...prev, password: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="text-xs font-medium text-slate-700">
+              Role
+              <select
+                value={newUser.role}
+                onChange={(e) => {
+                  const nextRole = e.target.value;
+                  setNewUser((prev) => ({
+                    ...prev,
+                    role: nextRole,
+                    dealershipId: nextRole === 'analyst'
+                      ? 'ALL'
+                      : prev.dealershipId === 'ALL'
+                        ? (user?.dealershipId || 'DLR-HYD-01')
+                        : prev.dealershipId,
+                  }));
+                }}
+                className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="admin">Admin</option>
+                <option value="service_manager">Service Manager</option>
+                <option value="advisor">Advisor</option>
+                <option value="analyst">Analyst</option>
+              </select>
+            </label>
+            <div className="flex gap-2">
+              {newUser.role !== 'analyst' && (
+                <label className="min-w-0 flex-1 text-xs font-medium text-slate-700">
+                  Dealership ID
+                  <input
+                    required
+                    value={newUser.dealershipId}
+                    onChange={(e) => setNewUser((prev) => ({ ...prev, dealershipId: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                  />
+                </label>
+              )}
+              <button
+                type="submit"
+                disabled={creatingUser}
+                className="self-end inline-flex items-center gap-1.5 rounded-lg bg-[#3b82f6] px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {creatingUser ? 'Creating...' : 'Create'}
+              </button>
+            </div>
+          </form>
+
+          {loading && users.length === 0 ? (
+            <LoadingSpinner message="Loading user accounts..." />
+          ) : error && users.length === 0 ? (
+            <p className="text-xs text-red-700">User accounts could not be loaded. Retry the page to try again.</p>
+          ) : users.length === 0 ? (
+            <p className="text-xs text-slate-500">No user accounts were returned.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-gray-200 text-[11px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Name</th>
+                    <th className="py-2 pr-4">Email</th>
+                    <th className="py-2 pr-4">Role</th>
+                    <th className="py-2 pr-4">Dealership</th>
+                    <th className="py-2">Created</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {users.map((account) => (
+                    <tr key={account._id || account.email}>
+                      <td className="py-2.5 pr-4 font-medium text-slate-900">{account.name}</td>
+                      <td className="py-2.5 pr-4 text-slate-600">{account.email}</td>
+                      <td className="py-2.5 pr-4 text-slate-700">{account.role}</td>
+                      <td className="py-2.5 pr-4 text-slate-600">{account.dealershipId || 'ALL'}</td>
+                      <td className="py-2.5 text-slate-500">{formatDate(account.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {canManageSettings && Number(status?.dataOriginCounts?.synthetic || 0) > 0 && <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
         <div className="mb-4">
-          <h2 className="text-sm font-semibold text-slate-900">Featured Prototype Scenarios</h2>
+          <h2 className="text-sm font-semibold text-slate-900">Example Customer Scenarios</h2>
           <p className="text-xs text-slate-500">
-            Jump directly to curated Customer 360 decision profiles demonstrating ServiceGuard
-            logic.
+            Open sample customer records to inspect the decision workflow.
           </p>
         </div>
 
@@ -442,10 +632,10 @@ export default function SettingsPage() {
             </div>
           ))}
         </div>
-      </div>
+      </div>}
 
       {/* 3. Configuration Section */}
-      <form
+      {canManageSettings && <form
         onSubmit={handleSaveConfig}
         className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-5"
       >
@@ -474,24 +664,24 @@ export default function SettingsPage() {
               Intervention Unit Cost Overrides (₹)
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {INTERVENTION_TYPES.map((item) => (
+              {Object.entries(offerCosts).map(([interventionType, cost]) => (
                 <div
-                  key={item.value}
+                  key={interventionType}
                   className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-gray-200 bg-gray-50"
                 >
                   <label className="text-xs font-medium text-slate-800 truncate">
-                    {item.label}
+                    {interventionType}
                   </label>
                   <div className="flex items-center gap-1 shrink-0">
                     <span className="text-xs text-slate-500">₹</span>
                     <input
                       type="number"
                       min="0"
-                      value={offerCosts[item.value] ?? item.defaultCost}
+                      value={cost}
                       onChange={(e) =>
                         setOfferCosts((prev) => ({
                           ...prev,
-                          [item.value]: Number(e.target.value),
+                          [interventionType]: Number(e.target.value),
                         }))
                       }
                       className="w-20 px-2 py-1 text-xs rounded border border-gray-300 bg-white text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-[#3b82f6]"
@@ -523,8 +713,8 @@ export default function SettingsPage() {
                 },
                 {
                   key: 'requireHumanApproval',
-                  label: 'Require Human Advisor Approval',
-                  desc: 'Queue AI-recommended messages for advisor review prior to send.',
+                  label: 'Require Human Approval',
+                  desc: 'A Service Manager or Admin must approve before a simulated outcome can be recorded.',
                 },
               ].map((rule) => (
                 <label
@@ -537,7 +727,8 @@ export default function SettingsPage() {
                   </div>
                   <input
                     type="checkbox"
-                    checked={Boolean(consentRules[rule.key])}
+                    checked={rule.key === 'requireHumanApproval' || Boolean(consentRules[rule.key])}
+                    disabled={rule.key === 'requireHumanApproval'}
                     onChange={(e) =>
                       setConsentRules((prev) => ({ ...prev, [rule.key]: e.target.checked }))
                     }
@@ -548,7 +739,7 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
-      </form>
+      </form>}
 
       {/* 4. Audit Log Table */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -689,16 +880,15 @@ export default function SettingsPage() {
       {/* Confirm Dialogs */}
       <ConfirmDialog
         isOpen={seedDialogOpen}
-        title="Regenerate Synthetic Dealership Dataset"
+        title="Load Sample Dealership Records"
         message={`This will replace existing synthetic records with a fresh "${datasetSize}" dealership cohort and re-run risk scoring.`}
         details={[
-          'Replaces existing Customers, Vehicles, ServiceOrders, and Appointments',
-          'Replaces existing Interventions, Campaigns, and ModelRuns',
-          'Preserves current user accounts; demo login accounts are created only if none exist',
-          'Creates Priya Sharma, Rahul Verma, and Anita Rao scenario profiles',
+          'This control is disabled in production.',
+          'Only use sample-data tools with an isolated evaluation database.',
+          'The generated records are not customer data and do not validate real-world model performance.',
         ]}
         variant="info"
-        confirmLabel="Regenerate & Score"
+        confirmLabel="Load Sample Records"
         loading={mutatingData}
         onConfirm={handleSeedData}
         onCancel={() => setSeedDialogOpen(false)}
@@ -706,14 +896,14 @@ export default function SettingsPage() {
 
       <ConfirmDialog
         isOpen={resetDialogOpen}
-        title="Reset Synthetic Database"
-        message="This destructive action will wipe all synthetic dealership customers, service history, campaigns, and model runs while preserving user accounts."
+        title="Clear Sample Records"
+        message="This removes the operational records in the current non-production evaluation database. Do not use it with customer or production data."
         details={[
-          'All Customers, Vehicles, and Service Orders will be permanently deleted',
-          'All Interventions and Campaign analytics will be cleared',
+          'Customers, vehicles, service orders, appointments, campaigns, interventions, and model runs are removed.',
+          'User accounts and dealership records are preserved.',
         ]}
         variant="danger"
-        confirmLabel="Yes, Reset Database"
+        confirmLabel="Clear Sample Records"
         loading={mutatingData}
         onConfirm={handleResetDatabase}
         onCancel={() => setResetDialogOpen(false)}

@@ -4,6 +4,7 @@ import { Users, TrendingDown, IndianRupee, ArrowRight, AlertCircle } from 'lucid
 import analyticsService from '../services/analyticsService';
 import useApi from '../hooks/useApi';
 import LoadingSpinner from '../components/LoadingSpinner';
+import DecisionWorkflow from '../components/DecisionWorkflow';
 import { formatCompactCurrency, formatNumber } from '../utils/formatters';
 
 /**
@@ -13,7 +14,7 @@ import { formatCompactCurrency, formatNumber } from '../utils/formatters';
  */
 export default function OverviewManager() {
   const navigate = useNavigate();
-  const { data: overview, loading } = useApi(() => analyticsService.getOverview(), []);
+  const { data: overview, loading, error, refetch } = useApi(() => analyticsService.getOverview(), []);
 
   const kpis = overview?.kpis || overview || {};
   const atRiskCustomers = kpis.atRiskCustomers ?? kpis.atRiskCount ?? 0;
@@ -31,9 +32,22 @@ export default function OverviewManager() {
 		  Your Action Dashboard
 		</h1>
 		<p className="text-lg text-slate-600">
-		  Find at-risk customers. Send the right offer. Measure what you save.
+		Prioritize customer follow-up. Review an action. Track campaign outcomes.
 		</p>
 	  </div>
+
+	  {error && (
+		<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
+		  <span>{error}</span>
+		  <button
+			type="button"
+			onClick={refetch}
+			className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+		  >
+			Retry
+		  </button>
+		</div>
+	  )}
 
 	  {/* 3 Action-Focused KPIs */}
 	  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -41,7 +55,7 @@ export default function OverviewManager() {
 		<div className="bg-red-50 rounded-xl border-2 border-red-200 p-6 shadow-sm hover:shadow-md transition-shadow ring-4 ring-red-100/50">
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
-			  <h3 className="text-sm font-semibold text-slate-600 mb-2">⚠️ URGENT: Customers at Risk</h3>
+			  <h3 title="Customers in the current high- and medium-risk retention cohort." className="text-sm font-semibold text-slate-600 mb-2">⚠️ URGENT: Customers at Risk</h3>
 			  <div className="text-4xl font-bold text-red-600">{formatNumber(atRiskCustomers)}</div>
 			  <p className="text-xs text-slate-600 mt-2">{highRiskCount} high priority</p>
 			</div>
@@ -53,7 +67,7 @@ export default function OverviewManager() {
 		<div className="bg-orange-50 rounded-xl border-2 border-orange-200 p-6 shadow-sm hover:shadow-md transition-shadow">
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
-			  <h3 className="text-sm font-semibold text-slate-600 mb-2">💰 Revenue at Risk</h3>
+			  <h3 title="Probability-weighted service revenue exposure; not confirmed loss." className="text-sm font-semibold text-slate-600 mb-2">💰 Revenue at Risk</h3>
 			  <div className="text-4xl font-bold text-orange-600">
 				{formatCompactCurrency(totalRevenueAtRisk)}
 			  </div>
@@ -63,15 +77,15 @@ export default function OverviewManager() {
 		  </div>
 		</div>
 
-		{/* KPI 3: Revenue Recovered - Success Metric */}
+		{/* KPI 3: Simulated Gross Service Revenue */}
 		<div className="bg-green-50 rounded-xl border-2 border-green-200 p-6 shadow-sm hover:shadow-md transition-shadow">
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
-			  <h3 className="text-sm font-semibold text-slate-600 mb-2">✅ Revenue Recovered</h3>
+			  <h3 title="Service revenue attributed to recorded outcomes; attribution does not establish that outreach caused the return." className="text-sm font-semibold text-slate-600 mb-2">✅ Estimated Service Revenue Attributed</h3>
 			  <div className="text-4xl font-bold text-green-600">
 				{formatCompactCurrency(revenueRecovered)}
 			  </div>
-			  <p className="text-xs text-slate-600 mt-2">From your campaigns</p>
+			  <p className="text-xs text-slate-600 mt-2">Attribution is not proof of causal impact</p>
 			</div>
 			<IndianRupee className="w-8 h-8 text-green-400" />
 		  </div>
@@ -82,16 +96,18 @@ export default function OverviewManager() {
 	  <div className="bg-gradient-to-br from-red-600 to-red-700 rounded-2xl p-8 text-white shadow-lg border-l-4 border-red-900">
 		<h2 className="text-3xl font-bold mb-2">Start Working</h2>
 		<p className="text-red-100 mb-6 text-base max-w-lg">
-		  You have {highRiskCount} customers at immediate risk of not returning. Let's send them recovery offers right now.
+		  You have {highRiskCount} customers at immediate risk of not returning. 		  Review the highest-risk customers and their cost-aware action recommendations.
 		</p>
 		<button
 		  onClick={() => navigate('/retention?riskBand=High')}
 		  className="inline-flex items-center gap-3 px-8 py-3 rounded-lg font-semibold text-red-700 bg-white hover:bg-red-50 transition-colors shadow-md"
 		>
-		  <span>View High-Risk Customers</span>
+		  <span>Review High-Risk Customers</span>
 		  <ArrowRight className="w-5 h-5" />
 		</button>
 	  </div>
+
+	  <DecisionWorkflow activeStep={0} />
 
 	  {/* Quick Action Grid */}
 	  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -118,8 +134,8 @@ export default function OverviewManager() {
 		  className="p-5 rounded-lg border-2 border-slate-200 hover:border-green-400 hover:bg-green-50 text-left transition-all"
 		>
 		  <div className="text-2xl mb-2">📊</div>
-		  <div className="font-semibold text-slate-900">View Results</div>
-		  <div className="text-xs text-slate-500 mt-1">See campaign impact & ROI</div>
+		  <div className="font-semibold text-slate-900">View Simulated Results</div>
+		  <div className="text-xs text-slate-500 mt-1">Inspect recorded outcomes and holdout comparison</div>
 		</button>
 
 		<button

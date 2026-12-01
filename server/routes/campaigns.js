@@ -5,7 +5,7 @@ const { ROLES } = require('../config/constants');
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireRole(ROLES.ADMIN, ROLES.SERVICE_MANAGER));
 
 router.get('/', campaignController.getCampaigns);
 router.get('/preview', campaignController.previewCampaignAudience);

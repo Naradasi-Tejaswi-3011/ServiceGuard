@@ -27,7 +27,7 @@ const settingsService = {
   },
 
   async getDictionary() {
-    const response = await api.get('/settings/dictionary');
+    const response = await api.get('/data/dictionary');
     return unwrapResponse(response);
   },
 

@@ -11,6 +11,8 @@ const revenueEngine = require('../services/revenueEngine');
 const recommendationEngine = require('../services/recommendationEngine');
 const modelEvaluator = require('../services/modelEvaluator');
 const logisticRiskTrainer = require('../services/logisticRiskTrainer');
+const { getSettingsConfig } = require('../services/settingsConfig');
+const { ROLES } = require('../config/constants');
 
 const groupByCustomerId = (docs) => {
   const map = new Map();
@@ -23,14 +25,26 @@ const groupByCustomerId = (docs) => {
 
 const runModel = async (req, res, next) => {
   try {
+    const hasThresholdOverride = Object.prototype.hasOwnProperty.call(
+      req.body || {},
+      'riskThreshold'
+    );
+    if (hasThresholdOverride && req.user?.role !== ROLES.ADMIN) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only an administrator can change the model evaluation threshold.',
+      });
+    }
+
     const startTime = Date.now();
-    const [customers, vehicles, serviceOrders, appointments, campaignResponses] =
+    const [customers, vehicles, serviceOrders, appointments, campaignResponses, settings] =
       await Promise.all([
         Customer.find().lean(),
         Vehicle.find().lean(),
         ServiceOrder.find().lean(),
         Appointment.find().lean(),
         CampaignResponse.find().lean(),
+        getSettingsConfig(),
       ]);
 
     if (customers.length === 0) {
@@ -52,10 +66,29 @@ const runModel = async (req, res, next) => {
       return res.status(422).json({ success: false, message });
     }
 
+    const previousRun = hasThresholdOverride
+      ? null
+      : await ModelRun.findOne().sort({ createdAt: -1 }).select('evaluationThreshold').lean();
+    const requestedThreshold = Number(
+      hasThresholdOverride
+        ? req.body.riskThreshold
+        : previousRun?.evaluationThreshold ?? 0.7
+    );
+    if (!Number.isFinite(requestedThreshold) || requestedThreshold < 0.5 || requestedThreshold > 0.95) {
+      return res.status(400).json({
+        success: false,
+        message: 'riskThreshold must be between 0.50 and 0.95.',
+      });
+    }
+
     const now = new Date();
     const trainedRun = logisticRiskTrainer.train(
       { customers: trainingCustomers, vehicles, serviceOrders, appointments, campaignResponses, referenceDate: now },
-      { dataSource, createdBy: req.user?.email || 'manual-trigger' }
+      {
+        dataSource,
+        createdBy: req.user?.email || 'manual-trigger',
+        riskThreshold: requestedThreshold,
+      }
     );
     const modelArtifact = trainedRun.modelArtifact;
     const vehicleMap = new Map();
@@ -80,7 +113,7 @@ const runModel = async (req, res, next) => {
       const updatedCustomer = { ...customer, riskScore: risk.score, riskBand: risk.band };
       const revenue = revenueEngine.calculateRevenueAtRisk(updatedCustomer, vehicle, custOrders);
       const recommendation = recommendationEngine.evaluateCustomer(
-        updatedCustomer, vehicle, custOrders, custApts, custResps, revenue
+        updatedCustomer, vehicle, custOrders, custApts, custResps, revenue, settings
       );
 
       if (risk.band === 'Low') riskDistribution.low += 1;
@@ -151,8 +184,9 @@ const getLatest = async (req, res, next) => {
   try {
     const latest = await ModelRun.findOne().sort({ runDate: -1 }).lean();
     if (!latest) {
-      return res.status(404).json({
-        success: false,
+      return res.status(200).json({
+        success: true,
+        data: null,
         message: 'No model runs recorded yet.',
       });
     }
@@ -205,8 +239,9 @@ const getPerformance = async (req, res, next) => {
   try {
     const latest = await ModelRun.findOne().sort({ runDate: -1 }).lean();
     if (!latest) {
-      return res.status(404).json({
-        success: false,
+      return res.status(200).json({
+        success: true,
+        data: null,
         message: 'No model performance records available.',
       });
     }

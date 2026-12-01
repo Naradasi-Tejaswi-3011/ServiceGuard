@@ -16,6 +16,13 @@ const constants = require('../config/constants');
 let seedInProgress = false;
 
 const seed = async (req, res, next) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({
+      success: false,
+      message: 'Sample data generation is disabled in production.',
+    });
+  }
+
   if (seedInProgress) {
     return res.status(409).json({
       success: false,
@@ -49,6 +56,13 @@ const seed = async (req, res, next) => {
 };
 
 const reset = async (req, res, next) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({
+      success: false,
+      message: 'Sample data reset is disabled in production.',
+    });
+  }
+
   try {
     await Promise.all([
       Customer.deleteMany({}),
@@ -170,6 +184,7 @@ const status = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       data: {
+        sampleDataToolsEnabled: process.env.NODE_ENV !== 'production',
         databaseState: readyStateMap[mongoose.connection.readyState] || 'unknown',
         isSeeded: customers > 0 && dealerships > 0,
         collections: {

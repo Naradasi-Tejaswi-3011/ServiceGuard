@@ -13,6 +13,10 @@ const RETRY_DELAY_MS = Number(process.env.DB_RETRY_DELAY_MS || 3000);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const connectDB = async (retries = MAX_RETRIES) => {
+  if (process.env.NODE_ENV === 'production' && !process.env.MONGODB_URI) {
+    throw new Error('MONGODB_URI must be configured before starting in production.');
+  }
+
   const mongoUri = process.env.MONGODB_URI || DEFAULT_URI;
 
   for (let attempt = 1; attempt <= retries; attempt += 1) {

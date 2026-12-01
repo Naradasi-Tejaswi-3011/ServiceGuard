@@ -187,7 +187,7 @@ Outcomes are deterministic (seeded from customerId) with a small controlled rand
 |---|---|
 | Marketing consent | Checked before every outreach recommendation |
 | Opt-out suppression | Respected at model and UI layer |
-| Human approval | Required before any outreach is sent |
+| Human approval | Required before an outreach outcome can be simulated |
 | Explainable risk | Feature contributions shown per customer |
 | No sensitive attributes | Religion, caste, gender, health data not used |
 | No discriminatory pricing | Offers based on segment behavior, not identity |
@@ -196,6 +196,25 @@ Outcomes are deterministic (seeded from customerId) with a small controlled rand
 | Clear disclaimers | Synthetic data, simulated recovery, illustrative ROI |
 
 > **Human-in-the-loop. Consent-aware. Explainable. Audit-ready.**
+
+---
+
+## Role Permissions & Outreach Review
+
+| Role | Main capabilities | Restricted actions |
+|---|---|---|
+| Advisor | Review customer recommendations and prepare outreach drafts in Customer 360 or the Retention workspace. Submitted drafts are saved to the intervention record for later review. | Cannot approve or suppress outreach, record simulated outcomes, create campaigns, or change settings. |
+| Service Manager | Review and approve or suppress outreach, record simulated outcomes, run campaigns and the risk model, and update supported offer-cost and consent settings. | Cannot manage users, change the risk threshold, or seed/reset sample data. |
+| Retention Analyst | Review model, recovery, and data-quality information; run the risk model; view settings, data status, audit history, and the data dictionary. | Cannot approve/suppress outreach, access customer profiles, create campaigns, or change operational settings. |
+| Admin | Manage users and supported settings; access operational, campaign, analytics, model, and governance pages; approve/suppress outreach and record simulated outcomes. | Sample-data controls are disabled in production. |
+
+### Outreach decision flow
+
+1. An Advisor edits a channel-specific message and selects **Save Draft for Approval**. The message, channel, preparer, and submission time are stored on the intervention, and the submission is audited.
+2. A Service Manager or Admin opens the same intervention, reviews the saved message, and approves it. Approval records the reviewer and time.
+3. Only a Service Manager or Admin can record a simulated outcome after approval. Consent, opt-out, manual suppression, an upcoming booking, and negative-response risk are checked before an outcome is recorded.
+
+These are simulation controls: ServiceGuard does not send WhatsApp, SMS, or email messages and is not connected to a dealership messaging provider. Approval and simulation actions are recorded in the audit log; a simulation is not evidence that a customer was contacted or that an intervention caused recovery.
 
 ---
 
@@ -251,6 +270,22 @@ npm run dev
 **Backend API:** http://localhost:5000  
 **Health check:** http://localhost:5000/api/health
 
+The application does not create records automatically at startup. In a non-production
+environment, run `cd server && npm run seed` to load sample records and evaluation accounts.
+Sample-data generation and reset are disabled when `NODE_ENV=production`.
+
+### Production account setup
+
+Configure `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET`, and `CLIENT_URL` before starting
+the API. Public self-registration is disabled; only an authenticated administrator can create
+additional accounts through the registration API. To create the first administrator, provide
+`BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` (at least 16
+characters), and `BOOTSTRAP_ADMIN_DEALERSHIP_ID` through the deployment's secret manager, then
+run `cd server && npm run bootstrap:admin`. The bootstrap command refuses to run when an
+administrator already exists and does not print the password.
+After signing in, administrators can create and review staff accounts under **Settings → User
+Access**. A password is set at account creation and is not included in the user list.
+
 ### Dataset Size Options
 
 ```bash
@@ -269,7 +304,10 @@ node seed/index.js --size=large
 
 ---
 
-## Demo Credentials
+## Local Evaluation Accounts
+
+The sample seeder creates these accounts only in non-production environments. They are not
+available for production login.
 
 | Role | Email | Password |
 |---|---|---|
@@ -277,6 +315,10 @@ node seed/index.js --size=large
 | Service Manager | manager@serviceguard.ai | Demo@123 |
 | Advisor | advisor@serviceguard.ai | Demo@123 |
 | Analyst | analyst@serviceguard.ai | Demo@123 |
+
+Public account registration is disabled. An authenticated administrator creates additional
+accounts; production's first administrator is provisioned with the one-time bootstrap command
+described above.
 
 ---
 
@@ -337,13 +379,14 @@ node seed/index.js --size=large
 
 | Group | Endpoints |
 |---|---|
-| Auth | POST /login, POST /register, GET /me, POST /logout |
+| Auth | POST /login, administrator-only POST /register, GET /me, POST /logout |
 | Customers | GET /customers, GET /customers/:id/360, GET /customers/:id/risk, GET /customers/:id/recommendations |
 | Campaigns | GET /campaigns, POST /campaigns, POST /:id/launch, GET /:id/performance |
 | Risk Model | POST /model/run, GET /model/latest, GET /model/performance |
 | Revenue | POST /revenue/calculate, GET /revenue/at-risk, GET /revenue/summary |
 | Recovery | GET /recovery/summary, GET /recovery/control-vs-treatment |
 | Analytics | GET /analytics/overview, GET /analytics/retention, GET /analytics/revenue |
+| Interventions | GET /interventions, POST /interventions/generate, POST /interventions/:id/draft, POST /:id/approve, /:id/send, /:id/suppress |
 | Data | POST /data/seed, POST /data/reset, GET /data/status |
 
 Base URL: `/api/v1`

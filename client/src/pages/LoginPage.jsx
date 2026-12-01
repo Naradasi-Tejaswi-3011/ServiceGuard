@@ -33,6 +33,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [selectedDemoEmail, setSelectedDemoEmail] = useState('');
+  const sampleAccounts = import.meta.env.DEV ? DEMO_USERS : [];
 
   const fromPath = location.state?.from?.pathname;
 
@@ -134,7 +135,7 @@ export default function LoginPage() {
 
         <div className="mt-10 pt-6 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
           <span>Human-in-the-loop • Consent-aware • Audit-ready</span>
-          <span>MERN Prototype v1.0</span>
+          <span>Service Operations Workspace</span>
         </div>
       </div>
 
@@ -221,20 +222,19 @@ export default function LoginPage() {
             </form>
           </div>
 
-          {/* Click-to-fill Demo Credentials Card */}
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          {sampleAccounts.length > 0 && <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <UserCheck className="w-4 h-4 text-[#3b82f6]" />
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-                  Demo Accounts (Click to Fill)
+                  Development Accounts
                 </h3>
               </div>
-              <span className="text-[11px] text-slate-400">4 Roles</span>
+              <span className="text-[11px] text-slate-400">Select a role</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {DEMO_USERS.map((demo) => {
+              {sampleAccounts.map((demo) => {
                 const isSelected = selectedDemoEmail === demo.email;
                 return (
                   <button
@@ -259,7 +259,7 @@ export default function LoginPage() {
                 );
               })}
             </div>
-          </div>
+          </div>}
 
           <div className="flex justify-center">
             <ResponsibleAIBadge />

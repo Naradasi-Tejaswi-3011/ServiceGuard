@@ -4,6 +4,10 @@ const Customer = require('../models/Customer');
 const ServiceOrder = require('../models/ServiceOrder');
 const Appointment = require('../models/Appointment');
 const Intervention = require('../models/Intervention');
+const {
+  canAccessDealership,
+  getDealershipScopeFilter,
+} = require('../utils/dealershipScope');
 
 const findDealershipByIdentifier = async (identifier) => {
   let dealership = await Dealership.findOne({ dealershipId: identifier });
@@ -15,9 +19,11 @@ const findDealershipByIdentifier = async (identifier) => {
 
 const getDealerships = async (req, res, next) => {
   try {
+    const filter = getDealershipScopeFilter(req.user);
     const [dealerships, customerStats, recoveryStats] = await Promise.all([
-      Dealership.find().sort({ dealershipId: 1 }).lean(),
+      Dealership.find(filter).sort({ dealershipId: 1 }).lean(),
       Customer.aggregate([
+        { $match: filter },
         {
           $group: {
             _id: '$dealershipId',
@@ -31,7 +37,7 @@ const getDealerships = async (req, res, next) => {
         },
       ]),
       Intervention.aggregate([
-        { $match: { decisionStatus: 'Sent' } },
+        { $match: { ...filter, decisionStatus: 'Sent' } },
         {
           $group: {
             _id: '$dealershipId',
@@ -81,6 +87,12 @@ const getDealership = async (req, res, next) => {
         message: 'Dealership not found.',
       });
     }
+    if (!canAccessDealership(req.user, dealership.dealershipId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied for this dealership.',
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -98,6 +110,12 @@ const getDealershipPerformance = async (req, res, next) => {
       return res.status(404).json({
         success: false,
         message: 'Dealership not found.',
+      });
+    }
+    if (!canAccessDealership(req.user, dealership.dealershipId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied for this dealership.',
       });
     }
 

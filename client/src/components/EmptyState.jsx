@@ -4,7 +4,7 @@ import { Inbox } from 'lucide-react';
 export default function EmptyState({
   icon: Icon = Inbox,
   title = 'No records found',
-  description = 'Try adjusting your filters or seed synthetic dealership data in Settings.',
+  description = 'Try adjusting your filters or ask an administrator to check the data connection.',
   actionLabel,
   onAction,
   action,

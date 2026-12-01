@@ -6,6 +6,7 @@ import { useAuth } from './hooks/useAuth';
 import Layout from './components/Layout';
 import LoadingSpinner from './components/LoadingSpinner';
 import { RoleGuard } from './components/RoleGuard';
+import RolePermissionsGuide from './components/RolePermissionsGuide';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 
@@ -22,6 +23,12 @@ const RecoveryDashboardPage = lazy(() => import('./pages/RecoveryDashboardPage')
 const ModelDataPage = lazy(() => import('./pages/ModelDataPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const PitchDemoPage = lazy(() => import('./pages/PitchDemoPage'));
+const ROLE_OVERVIEWS = {
+  admin: OverviewAdmin,
+  service_manager: OverviewManager,
+  advisor: OverviewAdvisor,
+  analyst: OverviewAnalyst,
+};
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -47,23 +54,18 @@ function ProtectedRoute({ children }) {
  */
 function RoleAwareOverview() {
   const { role } = useAuth();
+  const Overview = ROLE_OVERVIEWS[role];
 
-  if (!role) {
+  if (!Overview) {
     return <div className="p-6 text-red-600">Error: No role found</div>;
   }
 
-  switch (role) {
-    case 'admin':
-      return <OverviewAdmin />;
-    case 'service_manager':
-      return <OverviewManager />;
-    case 'advisor':
-      return <OverviewAdvisor />;
-    case 'analyst':
-      return <OverviewAnalyst />;
-    default:
-      return <OverviewManager />; // default fallback
-  }
+  return (
+    <div className="space-y-6">
+      <Overview />
+      <RolePermissionsGuide />
+    </div>
+  );
 }
 
 function AppRoutes() {
@@ -137,24 +139,24 @@ function AppRoutes() {
         }
       />
 
-      {/* Model & Data - Admin and Analyst */}
+      {/* Model & Data - Service Manager, Admin, and Analyst */}
       <Route
         path="/model"
         element={
           <ProtectedRoute>
-            <RoleGuard allowedRoles={['admin', 'analyst']}>
+            <RoleGuard allowedRoles={['service_manager', 'admin', 'analyst']}>
               <ModelDataPage />
             </RoleGuard>
           </ProtectedRoute>
         }
       />
 
-      {/* Settings - Admin and Analyst (for audit log access) */}
+      {/* Settings - operational administrators and analysts */}
       <Route
         path="/settings"
         element={
           <ProtectedRoute>
-            <RoleGuard allowedRoles={['admin', 'analyst']}>
+            <RoleGuard allowedRoles={['service_manager', 'admin', 'analyst']}>
               <SettingsPage />
             </RoleGuard>
           </ProtectedRoute>

@@ -1,8 +1,16 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
-const getJwtSecret = () =>
-  process.env.JWT_SECRET || 'serviceguard_dev_jwt_secret_change_in_production';
+const getJwtSecret = () => {
+  if (process.env.NODE_ENV === 'production') {
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+      throw new Error('A JWT_SECRET of at least 32 characters must be configured in production.');
+    }
+    return process.env.JWT_SECRET;
+  }
+
+  return process.env.JWT_SECRET || 'serviceguard_dev_jwt_secret_change_in_production';
+};
 
 const extractToken = (req) => {
   const authHeader = req.headers.authorization;

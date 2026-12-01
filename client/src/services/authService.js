@@ -11,6 +11,11 @@ const authService = {
     return unwrapResponse(response);
   },
 
+  async listUsers() {
+    const response = await api.get('/auth/users');
+    return unwrapResponse(response);
+  },
+
   async getMe() {
     const response = await api.get('/auth/me');
     return unwrapResponse(response);

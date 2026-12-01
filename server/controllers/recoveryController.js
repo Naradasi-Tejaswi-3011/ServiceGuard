@@ -2,19 +2,16 @@ const Intervention = require('../models/Intervention');
 const Campaign = require('../models/Campaign');
 const Dealership = require('../models/Dealership');
 const Customer = require('../models/Customer');
-
-const buildDealershipMatch = (query) => {
-  if (query.dealershipId && query.dealershipId !== 'ALL') {
-    return { dealershipId: query.dealershipId };
-  }
-  return {};
-};
+const {
+  getDealershipScopeFilter,
+  isDealershipScopedRole,
+} = require('../utils/dealershipScope');
 
 const getSummary = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
 
-    const [statusAgg, sentAgg] = await Promise.all([
+    const [statusAgg, sentAgg, monthlyTrendAgg] = await Promise.all([
       Intervention.aggregate([
         { $match: filter },
         {
@@ -69,6 +66,27 @@ const getSummary = async (req, res, next) => {
           },
         },
       ]),
+      Intervention.aggregate([
+        {
+          $match: {
+            ...filter,
+            decisionStatus: 'Sent',
+            controlAssignment: { $ne: 'Holdout Control' },
+            sentDate: { $type: 'date' },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              year: { $year: '$sentDate' },
+              month: { $month: '$sentDate' },
+            },
+            bookings: { $sum: { $cond: ['$appointmentBooked', 1, 0] } },
+            revenueRecovered: { $sum: '$revenueRecovered' },
+          },
+        },
+        { $sort: { '_id.year': 1, '_id.month': 1 } },
+      ]),
     ]);
 
     const byStatus = {};
@@ -114,6 +132,11 @@ const getSummary = async (req, res, next) => {
         totalOfferCost: Math.round(s.offerCost),
         netRecoveryValue,
         roiPercentage,
+        monthlyTrend: monthlyTrendAgg.map((item) => ({
+          month: `${item._id.year}-${String(item._id.month).padStart(2, '0')}`,
+          bookings: item.bookings,
+          revenueRecovered: Math.round(item.revenueRecovered || 0),
+        })),
       },
     });
   } catch (err) {
@@ -123,10 +146,12 @@ const getSummary = async (req, res, next) => {
 
 const getCampaigns = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
-    const campaignMatch = filter.dealershipId
-      ? { dealershipId: { $in: [filter.dealershipId, 'ALL'] } }
-      : {};
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
+    const campaignMatch = isDealershipScopedRole(req.user)
+      ? filter
+      : filter.dealershipId
+        ? { dealershipId: { $in: [filter.dealershipId, 'ALL'] } }
+        : {};
 
     const campaigns = await Campaign.find(campaignMatch)
       .sort({ revenueRecovered: -1, sendDate: -1 })
@@ -162,7 +187,7 @@ const getCampaigns = async (req, res, next) => {
 
 const getInterventions = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
 
     const [byType, byChannel] = await Promise.all([
       Intervention.aggregate([
@@ -246,9 +271,11 @@ const getInterventions = async (req, res, next) => {
 
 const getStorePerformance = async (req, res, next) => {
   try {
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
     const [dealerships, customerAgg, interventionAgg] = await Promise.all([
-      Dealership.find().lean(),
+      Dealership.find(filter).lean(),
       Customer.aggregate([
+        { $match: filter },
         {
           $group: {
             _id: '$dealershipId',
@@ -266,6 +293,7 @@ const getStorePerformance = async (req, res, next) => {
       Intervention.aggregate([
         {
           $match: {
+            ...filter,
             decisionStatus: 'Sent',
             controlAssignment: { $ne: 'Holdout Control' },
           },
@@ -345,7 +373,7 @@ const getStorePerformance = async (req, res, next) => {
 
 const getControlVsTreatment = async (req, res, next) => {
   try {
-    const filter = buildDealershipMatch(req.query);
+    const filter = getDealershipScopeFilter(req.user, req.query.dealershipId);
 
     const groups = await Intervention.aggregate([
       { $match: { ...filter, decisionStatus: 'Sent' } },

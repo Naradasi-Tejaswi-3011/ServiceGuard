@@ -14,7 +14,6 @@ const requestLogger = require('./middleware/requestLogger');
 const errorHandler = require('./middleware/errorHandler');
 const apiRoutes = require('./routes/index');
 const Customer = require('./models/Customer');
-const { seedDatabase } = require('./seed/index');
 
 const app = express();
 
@@ -102,13 +101,16 @@ const PORT = Number(process.env.PORT || 5000);
 
 const startServer = async () => {
   try {
-    await connectDB();
-
-    const customerCount = await Customer.countDocuments();
-    if (customerCount === 0) {
-      console.log('Empty database detected on startup. Auto-seeding Demo dataset...');
-      await seedDatabase({ size: 'demo', force: false, closeConnection: false });
+    if (process.env.NODE_ENV === 'production') {
+      if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+        throw new Error('A JWT_SECRET of at least 32 characters must be configured in production.');
+      }
+      if (!process.env.CLIENT_URL) {
+        throw new Error('CLIENT_URL must be configured before starting in production.');
+      }
     }
+
+    await connectDB();
 
     const server = app.listen(PORT, () => {
       console.log(

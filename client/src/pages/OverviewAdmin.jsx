@@ -17,9 +17,8 @@ export default function OverviewAdmin() {
 
   const kpis = overview?.kpis || overview || {};
   const totalCustomers = kpis.totalCustomers ?? 0;
-  const totalDealerships = kpis.dealershipCount ?? 3;
+  const totalDealerships = kpis.dealershipCount;
   const atRiskCustomers = kpis.atRiskCustomers ?? 0;
-  const totalUsers = kpis.userCount ?? 4;
 
   if (loading) return <LoadingSpinner message="Loading admin dashboard..." />;
 
@@ -42,7 +41,9 @@ export default function OverviewAdmin() {
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
 			  <h3 className="text-xs font-semibold text-slate-500 mb-2">DEALERSHIPS</h3>
-			  <div className="text-3xl font-bold text-purple-600">{formatNumber(totalDealerships)}</div>
+			  <div className="text-3xl font-bold text-purple-600">
+				{totalDealerships == null ? '—' : formatNumber(totalDealerships)}
+			  </div>
 			  <p className="text-xs text-slate-500 mt-1">Locations managed</p>
 			</div>
 			<Building2 className="w-6 h-6 text-purple-400" />
@@ -66,7 +67,9 @@ export default function OverviewAdmin() {
 		  <div className="flex items-start justify-between">
 			<div className="flex-1">
 			  <h3 className="text-xs font-semibold text-slate-500 mb-2">TEAM MEMBERS</h3>
-			  <div className="text-3xl font-bold text-green-600">{formatNumber(totalUsers)}</div>
+			  <div className="text-3xl font-bold text-green-600">
+				{kpis.userCount == null ? '—' : formatNumber(kpis.userCount)}
+			  </div>
 			  <p className="text-xs text-slate-500 mt-1">Active users</p>
 			</div>
 			<Users className="w-6 h-6 text-green-400" />
@@ -88,20 +91,20 @@ export default function OverviewAdmin() {
 
 	  {/* Admin Action Grid */}
 	  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-		{/* User Management */}
+		{/* User Access and Governance */}
 		<div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl border border-blue-200 p-6">
 		  <div className="flex items-center gap-3 mb-4">
-			<Users className="w-6 h-6 text-blue-600" />
-			<h3 className="text-lg font-semibold text-slate-900">User Management</h3>
+			<Settings className="w-6 h-6 text-blue-600" />
+			<h3 className="text-lg font-semibold text-slate-900">User Access & Governance</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			Manage team members across all dealerships. Assign roles, reset passwords, monitor activity.
+			Create team accounts, review operational settings, and inspect audit history and the data dictionary.
 		  </p>
 		  <button
 			onClick={() => navigate('/settings')}
 			className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
 		  >
-			<span>Manage Users</span>
+			<span>Manage User Access</span>
 			<ArrowRight className="w-4 h-4" />
 		  </button>
 		</div>
@@ -113,7 +116,7 @@ export default function OverviewAdmin() {
 			<h3 className="text-lg font-semibold text-slate-900">System Settings</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			Configure offer costs, recovery assumptions, data retention, LLM integration, and compliance rules.
+			Configure supported offer-cost and consent-governance settings.
 		  </p>
 		  <button
 			onClick={() => navigate('/settings')}
@@ -131,7 +134,7 @@ export default function OverviewAdmin() {
 			<h3 className="text-lg font-semibold text-slate-900">Dealership Network</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			View performance across all {totalDealerships} locations. Compare metrics, manage dealership settings.
+		  Review customer records and risk priorities across the dealerships available to your account.
 		  </p>
 		  <button
 			onClick={() => navigate('/retention')}
@@ -167,7 +170,7 @@ export default function OverviewAdmin() {
 			<h3 className="text-lg font-semibold text-slate-900">Audit Logs</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			Monitor all system activity. See who did what, when, and why. Download compliance reports.
+			Review recent recorded system actions, including approvals, model runs, and suppressions.
 		  </p>
 		  <button
 			onClick={() => navigate('/settings')}
@@ -185,7 +188,7 @@ export default function OverviewAdmin() {
 			<h3 className="text-lg font-semibold text-slate-900">Data Management</h3>
 		  </div>
 		  <p className="text-sm text-slate-700 mb-4">
-			Backup, restore, reset database. Regenerate demo data. Manage data retention policies.
+			Regenerate or clear sample operational records. These controls do not manage backups or production data.
 		  </p>
 		  <button
 			onClick={() => navigate('/settings')}
@@ -197,37 +200,14 @@ export default function OverviewAdmin() {
 		</div>
 	  </div>
 
-	  {/* Quick Stats */}
-	  <div className="bg-slate-50 border border-slate-200 rounded-lg p-5">
-		<h3 className="font-semibold text-slate-900 mb-3">System Health</h3>
-		<div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-		  <div>
-			<p className="text-slate-500 text-xs">API Status</p>
-			<p className="font-semibold text-green-600">✓ Operational</p>
-		  </div>
-		  <div>
-			<p className="text-slate-500 text-xs">Database</p>
-			<p className="font-semibold text-green-600">✓ Connected</p>
-		  </div>
-		  <div>
-			<p className="text-slate-500 text-xs">Last Backup</p>
-			<p className="font-semibold text-green-600">Today 2:00 PM</p>
-		  </div>
-		  <div>
-			<p className="text-slate-500 text-xs">Users Online</p>
-			<p className="font-semibold text-green-600">{totalUsers}/4</p>
-		  </div>
-		</div>
-	  </div>
-
 	  {/* Info Box */}
 	  <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-4 flex gap-3">
 		<AlertCircle className="w-5 h-5 text-indigo-600 flex-shrink-0 mt-0.5" />
 		<div>
 		  <p className="text-sm font-semibold text-indigo-900">👤 Admin View</p>
 		  <p className="text-xs text-indigo-800 mt-1">
-			You have full access to all systems. You can manage users, configure settings, view analytics across all dealerships,
-			and access administrative functions. Be careful with data operations!
+			You can review dealership operations, configure supported settings, inspect audit history, and manage sample records.
+			Customer outreach still follows consent checks and manager approval.
 		  </p>
 		</div>
 	  </div>

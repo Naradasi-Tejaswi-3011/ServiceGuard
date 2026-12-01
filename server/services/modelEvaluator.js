@@ -72,6 +72,38 @@ const calculateROCAUC = (predictions = [], actuals = []) => {
   return Number(Math.max(0, Math.min(1, auc)).toFixed(4));
 };
 
+const calculatePRAUC = (predictions = [], actuals = []) => {
+  if (!predictions.length || predictions.length !== actuals.length) return 0;
+
+  const pairs = predictions
+    .map((score, index) => ({ score: Number(score), actual: actuals[index] ? 1 : 0 }))
+    .sort((a, b) => b.score - a.score);
+  const positiveCount = pairs.reduce((count, pair) => count + pair.actual, 0);
+  if (positiveCount === 0) return 0;
+
+  let truePositive = 0;
+  let falsePositive = 0;
+  let previousRecall = 0;
+  let area = 0;
+  let index = 0;
+
+  while (index < pairs.length) {
+    const score = pairs[index].score;
+    while (index < pairs.length && pairs[index].score === score) {
+      if (pairs[index].actual === 1) truePositive += 1;
+      else falsePositive += 1;
+      index += 1;
+    }
+
+    const recall = truePositive / positiveCount;
+    const precision = truePositive / (truePositive + falsePositive);
+    area += (recall - previousRecall) * precision;
+    previousRecall = recall;
+  }
+
+  return Number(Math.max(0, Math.min(1, area)).toFixed(4));
+};
+
 const buildConfusionMatrix = (predictions = [], actuals = [], threshold = 0.5) => {
   let truePositive = 0;
   let falsePositive = 0;
@@ -119,6 +151,56 @@ const calculatePrecisionRecallF1 = (predictions = [], actuals = [], threshold = 
     f1Score: Number(f1Score.toFixed(4)),
     accuracy: Number(accuracy.toFixed(4)),
     confusionMatrix: cm,
+  };
+};
+
+const calculateCalibrationMetrics = (predictions = [], actuals = [], binCount = 10) => {
+  if (!predictions.length || predictions.length !== actuals.length) {
+    return { brierScore: null, expectedCalibrationError: null, bins: [] };
+  }
+
+  const bins = Array.from({ length: binCount }, (_, index) => ({
+    lowerBound: index / binCount,
+    upperBound: (index + 1) / binCount,
+    count: 0,
+    predictedSum: 0,
+    observedSum: 0,
+  }));
+  let squaredErrorSum = 0;
+
+  predictions.forEach((prediction, index) => {
+    const probability = Math.max(0, Math.min(1, Number(prediction)));
+    const observed = actuals[index] ? 1 : 0;
+    const bin = bins[Math.min(binCount - 1, Math.floor(probability * binCount))];
+    bin.count += 1;
+    bin.predictedSum += probability;
+    bin.observedSum += observed;
+    squaredErrorSum += (probability - observed) ** 2;
+  });
+
+  const populatedBins = bins
+    .filter((bin) => bin.count > 0)
+    .map((bin) => {
+      const meanPredicted = bin.predictedSum / bin.count;
+      const observedRate = bin.observedSum / bin.count;
+      return {
+        lowerBound: Number(bin.lowerBound.toFixed(2)),
+        upperBound: Number(bin.upperBound.toFixed(2)),
+        count: bin.count,
+        meanPredicted: Number(meanPredicted.toFixed(4)),
+        observedRate: Number(observedRate.toFixed(4)),
+        absoluteGap: Number(Math.abs(meanPredicted - observedRate).toFixed(4)),
+      };
+    });
+  const expectedCalibrationError = populatedBins.reduce(
+    (sum, bin) => sum + (bin.count / predictions.length) * bin.absoluteGap,
+    0
+  );
+
+  return {
+    brierScore: Number((squaredErrorSum / predictions.length).toFixed(4)),
+    expectedCalibrationError: Number(expectedCalibrationError.toFixed(4)),
+    bins: populatedBins,
   };
 };
 
@@ -292,6 +374,7 @@ const run = async (
 
   const threshold = options.threshold || 0.5;
   const rocAuc = calculateROCAUC(testPredictions, testActuals);
+  const prAuc = calculatePRAUC(testPredictions, testActuals);
   const { precision, recall, f1Score, accuracy, confusionMatrix } =
     calculatePrecisionRecallF1(testPredictions, testActuals, threshold);
 
@@ -310,6 +393,7 @@ const run = async (
     trainingRecords: train.length,
     testRecords: test.length,
     rocAuc,
+    prAuc,
     precision,
     recall,
     f1Score,
@@ -332,7 +416,9 @@ const run = async (
 module.exports = {
   splitData,
   calculateROCAUC,
+  calculatePRAUC,
   calculatePrecisionRecallF1,
+  calculateCalibrationMetrics,
   buildConfusionMatrix,
   calculateFeatureImportance,
   detectDataQualityIssues,

@@ -108,14 +108,3 @@ From the repository root:
 node --test server/test/*.test.js
 npm run build --prefix client
 ```
-
-## Current limitations and next validation steps
-
-- **Data:** No validated dealership data import or live DMS/CRM/appointment integration is connected.
-- **Messaging:** No WhatsApp, SMS, or email provider is connected; drafts and campaign flows do not dispatch messages.
-- **Outcomes:** Campaign performance, recoveries, and ROI are simulated or assumption-based. Holdout assignment and attribution metadata alone do not prove causal impact.
-- **Model:** Synthetic labels and metrics do not demonstrate real-world accuracy. Representative historical service data, validated event times, and monitoring are needed.
-- **Service timing:** Due windows use observed service spacing where available and a 180-day fallback; mileage alerts use a generic interval, not an OEM-specific schedule.
-- **Deployment:** Real use requires verified data provenance, consent and legal review, secure event-time integration, model and data monitoring, and a controlled pilot.
-
-These limitations are deliberate boundaries of the current prototype, not integrations or results the application claims to have.

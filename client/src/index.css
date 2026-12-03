@@ -4,18 +4,19 @@
 
 :root {
   color-scheme: light;
-  --sg-bg: #f4f7f6;
+  --sg-bg: #f1f6ff;
   --sg-surface: #ffffff;
-  --sg-ink: #15252b;
-  --sg-muted: #5c6e73;
-  --sg-line: #dfe8e6;
-  --sg-accent: #246bce;
-  --sg-accent-hover: #1d59ad;
-  --sg-accent-soft: #eaf2fc;
-  --sg-nav: #11242c;
-  --sg-nav-line: #263c43;
+  --sg-ink: #0f1b33;
+  --sg-muted: #52637a;
+  --sg-line: #dce6f7;
+  --sg-accent: #2563eb;
+  --sg-accent-hover: #1d4ed8;
+  --sg-accent-soft: #eaf1ff;
+  --sg-orange: #ea580c;
+  --sg-nav: #0f1b33;
+  --sg-nav-line: #1e2d4d;
   --sg-radius: 14px;
-  --sg-shadow: 0 8px 24px rgba(21, 37, 43, 0.045);
+  --sg-shadow: 0 8px 24px rgba(15, 27, 51, 0.055);
   --sg-font: "Host Grotesk", Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
@@ -173,7 +174,6 @@
 }
 
 .sg-main h1 {
-  color: var(--sg-ink);
   font-size: clamp(24px, 2vw, 30px);
   font-weight: 600;
   letter-spacing: -0.035em;
@@ -182,7 +182,6 @@
 }
 
 .sg-main h2 {
-  color: var(--sg-ink);
   font-weight: 600;
   letter-spacing: -0.018em;
 }

@@ -13,6 +13,7 @@ const logisticRiskTrainer = require('../services/logisticRiskTrainer');
 const revenueEngine = require('../services/revenueEngine');
 const recommendationEngine = require('../services/recommendationEngine');
 const outreachEngine = require('../services/outreachEngine');
+const momentEngine = require('../services/momentEngine');
 const { getSettingsConfig } = require('../services/settingsConfig');
 const { getDealershipScopeFilter } = require('../utils/dealershipScope');
 
@@ -328,6 +329,15 @@ const getCustomer360 = async (req, res, next) => {
       dealership
     );
 
+    const momentAnalysis = momentEngine.evaluateCustomerMoment({
+      customer: { ...customerForRev, riskBand: riskAnalysis.band, revenueAtRisk: revenueAnalysis.revenueAtRisk },
+      vehicle: context.primaryVehicle,
+      serviceOrders: context.serviceOrders,
+      appointments: context.appointments,
+      campaignResponses: context.campaignResponses,
+      dealership,
+    });
+
     return res.status(200).json({
       success: true,
       data: {
@@ -343,6 +353,7 @@ const getCustomer360 = async (req, res, next) => {
         revenueAnalysis,
         recommendationAnalysis,
         outreachPreview,
+        momentAnalysis,
       },
     });
   } catch (err) {

@@ -8,6 +8,7 @@ const modelRoutes = require('./model');
 const recoveryRoutes = require('./recovery');
 const dataRoutes = require('./data');
 const dealershipRoutes = require('./dealerships');
+const momentRoutes = require('./moments');
 const settingsController = require('../controllers/settingsController');
 const { protect, requireRole } = require('../middleware/auth');
 const { ROLES } = require('../config/constants');
@@ -23,6 +24,7 @@ router.use('/model', modelRoutes);
 router.use('/recovery', recoveryRoutes);
 router.use('/data', dataRoutes);
 router.use('/dealerships', dealershipRoutes);
+router.use('/moments', momentRoutes);
 
 router.get(
   '/settings',

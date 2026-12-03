@@ -16,6 +16,8 @@ import {
   AlertCircle,
   RefreshCw,
   UserCheck,
+  Zap,
+  Clock,
 } from 'lucide-react';
 import customerService from '../services/customerService';
 import interventionService from '../services/interventionService';
@@ -992,6 +994,118 @@ export default function Customer360Page() {
           </>
         )}
       </section>
+
+      {/* Right-Moment & Trigger Intelligence */}
+      {profile?.momentAnalysis && (
+        <section className="bg-white rounded-xl border border-blue-200 shadow-sm p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600">
+                <Zap className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Right-Moment & Trigger Intelligence</h2>
+                <p className="text-xs text-slate-500">
+                  Service countdown, active trigger signals, and optimal outreach send window
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/moments')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              Open Trigger Moments
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Trigger Window
+              </div>
+              <div className="mt-1 text-sm font-bold text-slate-900">
+                {profile.momentAnalysis.triggerWindow}
+              </div>
+              <div className="text-xs text-slate-600 mt-0.5">
+                {profile.momentAnalysis.daysUntilDue > 0
+                  ? `Service due in ${profile.momentAnalysis.daysUntilDue} days`
+                  : profile.momentAnalysis.daysUntilDue === 0
+                    ? 'Service due today'
+                    : `${Math.abs(profile.momentAnalysis.daysUntilDue)} days overdue`}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Urgency Score
+              </div>
+              <div className="mt-1 flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-900">
+                  {profile.momentAnalysis.urgencyScore}/100
+                </span>
+                <div className="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      profile.momentAnalysis.urgencyScore >= 75
+                        ? 'bg-red-500'
+                        : profile.momentAnalysis.urgencyScore >= 50
+                          ? 'bg-amber-500'
+                          : 'bg-blue-500'
+                    }`}
+                    style={{ width: `${profile.momentAnalysis.urgencyScore}%` }}
+                  />
+                </div>
+              </div>
+              <div className="text-xs text-slate-600 mt-0.5">
+                {profile.momentAnalysis.kmUntilDue <= 0
+                  ? `${Math.abs(profile.momentAnalysis.kmUntilDue).toLocaleString('en-IN')} km over interval`
+                  : `${profile.momentAnalysis.kmUntilDue.toLocaleString('en-IN')} km to interval`}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3 sm:col-span-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+                  Optimal Send Moment
+                </span>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white">
+                  {profile.momentAnalysis.optimalTiming?.timingAction || 'Review'}
+                </span>
+              </div>
+              <div className="mt-1 text-sm font-bold text-slate-900">
+                {profile.momentAnalysis.optimalTiming?.sendTimingLabel} ·{' '}
+                {profile.momentAnalysis.optimalTiming?.recommendedChannel}
+              </div>
+              <div className="text-xs text-slate-600 mt-0.5">
+                {profile.momentAnalysis.optimalTiming?.rationale}
+              </div>
+            </div>
+          </div>
+
+          {profile.momentAnalysis.activeTriggers?.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {profile.momentAnalysis.activeTriggers.map((trig) => (
+                <span
+                  key={trig.code}
+                  title={trig.detail}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                    trig.severity === 'critical'
+                      ? 'bg-red-50 text-red-700 border-red-200'
+                      : trig.severity === 'high'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-blue-50 text-blue-700 border-blue-200'
+                  }`}
+                >
+                  <Zap className="w-3 h-3" />
+                  {trig.label}
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 3, 4, 5. Vehicle Card + Risk Score Panel + Revenue at Risk Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Menu } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { Menu, Zap } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 
 const PAGE_TITLES = [
+  ['/moments', 'Trigger Moments Engine'],
   ['/retention', 'Retention Command Center'],
   ['/campaigns', 'Campaign Studio'],
   ['/recovery', 'Recovery Dashboard'],
@@ -15,6 +16,7 @@ const PAGE_TITLES = [
 export default function Layout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const pageTitle = pathname.startsWith('/customers/')
     ? 'Customer 360'
     : PAGE_TITLES.find(([path]) => pathname === path)?.[1] || 'Executive Overview';
@@ -36,13 +38,23 @@ export default function Layout({ children }) {
               <Menu className="w-5 h-5" />
             </button>
             <div className="sg-topbar__context">
-              <span className="sg-topbar__eyebrow">Operations workspace</span>
+              <span className="sg-topbar__eyebrow">Retention Command Center</span>
               <span className="sg-topbar__divider" aria-hidden="true" />
               <span className="sg-topbar__title">{pageTitle}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
+            {pathname !== '/moments' && (
+              <button
+                type="button"
+                onClick={() => navigate('/moments')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-semibold text-[#2563eb] transition-colors"
+              >
+                <Zap className="w-3.5 h-3.5 text-[#ea580c]" />
+                Trigger Moments
+              </button>
+            )}
             <span className="sg-topbar__state">
               <span className="sg-topbar__state-dot" aria-hidden="true" />
               Service workspace

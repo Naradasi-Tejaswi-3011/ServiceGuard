@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   X,
   FlaskConical,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { ROLE_LABELS } from '../utils/constants';
@@ -27,6 +28,7 @@ function getNavItemsByRole(role) {
   if (role === 'service_manager' || role === 'admin') {
     return [
       ...commonItems,
+      { to: '/moments', label: 'Trigger Moments', icon: Zap },
       { to: '/retention', label: 'View Customers', icon: ShieldAlert },
       { to: '/campaigns', label: 'Campaign Studio', icon: Megaphone },
       { to: '/recovery', label: 'Recovery Analytics', icon: TrendingUp },
@@ -38,6 +40,7 @@ function getNavItemsByRole(role) {
   if (role === 'advisor') {
     return [
       ...commonItems,
+      { to: '/moments', label: 'Trigger Moments', icon: Zap },
       { to: '/retention', label: 'Search Customers', icon: ShieldAlert },
     ];
   }
@@ -83,7 +86,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
       )}
 
       <aside
-        className={`sg-sidebar fixed inset-y-0 left-0 z-40 w-64 bg-[#0f172a] text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
+        className={`sg-sidebar fixed inset-y-0 left-0 z-40 w-64 bg-[#0f172a] text-slate-100 flex flex-col border-r border-slate-800 transition-transform duration-200 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

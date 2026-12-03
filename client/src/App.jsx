@@ -23,6 +23,7 @@ const RecoveryDashboardPage = lazy(() => import('./pages/RecoveryDashboardPage')
 const ModelDataPage = lazy(() => import('./pages/ModelDataPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const PitchDemoPage = lazy(() => import('./pages/PitchDemoPage'));
+const MomentEnginePage = lazy(() => import('./pages/MomentEnginePage'));
 const ROLE_OVERVIEWS = {
   admin: OverviewAdmin,
   service_manager: OverviewManager,
@@ -110,6 +111,18 @@ function AppRoutes() {
           <ProtectedRoute>
             <RoleGuard allowedRoles={['service_manager', 'admin', 'advisor']}>
               <Customer360Page />
+            </RoleGuard>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Trigger Moments - Manager, Admin, Advisor */}
+      <Route
+        path="/moments"
+        element={
+          <ProtectedRoute>
+            <RoleGuard allowedRoles={['service_manager', 'admin', 'advisor']}>
+              <MomentEnginePage />
             </RoleGuard>
           </ProtectedRoute>
         }
